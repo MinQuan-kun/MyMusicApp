@@ -1,6 +1,10 @@
 param([Parameter(ValueFromRemainingArguments=$true)][string[]]$CargoArgs = @('build','--release','--locked'))
 $ErrorActionPreference = 'Stop'
-if (-not (Get-Command link.exe -ErrorAction SilentlyContinue)) {
+# Cargo can find MSVC itself, while rc.exe still needs the SDK environment.
+# A link.exe on PATH alone may also come from Git/MSYS rather than Visual Studio.
+if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or
+    -not (Get-Command link.exe -ErrorAction SilentlyContinue) -or
+    -not (Get-Command rc.exe -ErrorAction SilentlyContinue)) {
     $env:VSCMD_SKIP_SENDTELEMETRY = '1'
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Install Visual Studio C++ Build Tools first.' }
