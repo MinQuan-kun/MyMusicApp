@@ -1,10 +1,10 @@
 # Miku Music
 
-**UI web mới:** giao diện nền tối ba cột, banner anime, thư viện, hàng đợi và thanh phát cố định. Chạy `cd apps/web`, `npm ci`, `npm run dev`. Xem [hướng dẫn bản web](apps/web/README.md) để build và sử dụng thư viện offline. Các bản native bên dưới vẫn được giữ riêng.
+Ứng dụng nghe nhạc cá nhân cho **Windows PC** và **điện thoại Android**, ưu tiên thư viện trên thiết bị, phát nền và nghe offline. Hai bản native hoạt động độc lập, không cần Node.js/MongoDB. Release dành cho người dùng gồm APK Android và ZIP Windows portable. Xem [tạo release](docs/RELEASE.md).
 
-**Mobile 0.2:** Android và web mobile có màn hình tài khoản Google tùy chọn; web có điều hướng dưới, player toàn màn hình và cài lên màn hình chính. Đã đặt Client ID công khai của dự án; chủ ứng dụng cần kiểm tra origin, package/chữ ký và tài khoản thử nghiệm theo [cấu hình web](docs/GOOGLE_AUTH.md), [cấu hình Android](docs/ANDROID_GOOGLE.md). Đăng nhập thật cần kiểm chứng trên thiết bị của bạn. File nhạc vẫn lưu cục bộ, chưa có đồng bộ cloud. Xem [tạo release](docs/RELEASE.md).
+**Android 0.2:** có màn hình tài khoản Google tùy chọn. Đã đặt Client ID công khai của dự án; chủ ứng dụng cần kiểm tra package/chữ ký và tài khoản thử nghiệm theo [cấu hình Android](docs/ANDROID_GOOGLE.md). Đăng nhập thật cần kiểm chứng trên thiết bị của bạn. File nhạc vẫn lưu cục bộ, chưa có đồng bộ cloud.
 
-Ứng dụng nghe nhạc cá nhân cho **Android** và **Windows**, ưu tiên thư viện trên thiết bị, phát nền và nghe offline. Hai bản native mới hoạt động độc lập, không cần Node.js/MongoDB. Bản Flutter và server cũ vẫn được giữ để tham khảo.
+**Web preview:** giữ mã nguồn trong `apps/web` để xem thử giao diện nền tối ba cột, banner anime, thư viện, hàng đợi và thanh phát cố định; không đóng gói web vào release. Chạy `cd apps/web`, `npm ci`, `npm run dev`. Xem [hướng dẫn bản web](apps/web/README.md). Bản Flutter và server cũ vẫn được giữ để tham khảo.
 
 | Android | Windows |
 | --- | --- |

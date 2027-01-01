@@ -1,5 +1,12 @@
 # Kết quả kiểm chứng
 
+## Gói phát hành Windows PC và Android
+
+- Release dành cho người dùng chỉ đính kèm `Miku-Music-Windows-x64.zip` và `Miku-Music.apk`; web giữ trong repository để preview.
+- Windows: chạy lại 9 test qua, 1 test metadata có mạng bỏ qua; release build thành công. ZIP portable 10.407.000 byte gồm EXE, hướng dẫn sử dụng, thông báo bên thứ ba và manifest bộ hỗ trợ.
+- Giải nén chính ZIP phát hành và chạy `Miku-Music.exe --smoke-test` thành công, thoát mã 0 sau khi khởi tạo giao diện, thư viện tạm và audio engine. Lượt này chưa kiểm tra lại thao tác giao diện hoặc phát nhạc dài hạn.
+- Source Windows không đổi so với commit của tag `v0.2.0-beta.1`; Cargo version của Windows vẫn là `0.1.0`. Google sign-in mới thuộc Android, chưa có trên Windows. Kết quả Android 0.2.0 được ghi bên dưới; APK đã phát hành được giữ nguyên.
+
 ## Mobile 0.2.0 — bản phát hành thử nghiệm
 
 ### Web
