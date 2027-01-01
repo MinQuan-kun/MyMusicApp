@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "name": "yt-dlp.exe",
+      "version": "2026.12.12",
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
+      "size": 23676803,
+      "sha256": "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6"
+    },
+    {
+      "name": "qjs.exe",
+      "version": "0.19.0",
+      "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-windows-x86_64.exe",
+      "size": 1979896,
+      "sha256": "b1315b129faab4fd7fa466946289f33446917476e86cbb5ad523124318e6628c"
+    }
+  ]
+}

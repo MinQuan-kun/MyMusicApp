@@ -44,3 +44,15 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 .env
+
+# Native applications and local build tools
+/.tools/
+/dist/
+**/target/
+**/.gradle/
+**/local.properties
+**/build/
+*.jks
+*.keystore
+**/node_modules/
+/apps/web/dist/

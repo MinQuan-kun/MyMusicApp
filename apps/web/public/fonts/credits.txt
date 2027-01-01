@@ -1,0 +1,9 @@
+Inter variable font, normal style, weights 400-900.
+Designer: Rasmus Andersson. License: SIL Open Font License 1.1 (see OFL.txt).
+Downloaded via Google Fonts CSS API: https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap
+Upstream: https://github.com/rsms/inter
+
+inter-latin-variable.woff2: https://fonts.gstatic.com/s/inter/v21/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2
+inter-latin-ext-variable.woff2: https://fonts.gstatic.com/s/inter/v21/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa25L7SUc.woff2
+inter-vietnamese-variable.woff2: https://fonts.gstatic.com/s/inter/v21/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2pL7SUc.woff2
+OFL.txt: https://raw.githubusercontent.com/rsms/inter/master/LICENSE.txt

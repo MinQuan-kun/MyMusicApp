@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "tracks": [
+    {"id":"00000000-0000-4000-8000-000000000001","title":"Video thử nghiệm","artist":"Nguồn thử nghiệm","durationMs":120000,"sourceType":"youtube","sourceUri":"https://www.youtube.com/watch?v=abcdefghijk","mediaPath":null},
+    {"id":"00000000-0000-4000-8000-000000000002","title":"Tệp trên máy","artist":"","durationMs":1000,"sourceType":"local","sourceUri":"local:00000000-0000-4000-8000-000000000002","mediaPath":null}
+  ],
+  "playlists": [
+    {"id":"00000000-0000-4000-8000-000000000003","name":"Playlist thử nghiệm","trackIds":["00000000-0000-4000-8000-000000000002","00000000-0000-4000-8000-000000000001"]}
+  ]
+}

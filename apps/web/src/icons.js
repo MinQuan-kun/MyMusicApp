@@ -1,0 +1,38 @@
+const paths = {
+  logo: '<path d="M4 14v-3a8 8 0 0 1 16 0v3M4 13h3v8H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2Zm16 0h-3v8h3a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2Z"/><path d="M10 14v5m4-8v10"/>',
+  home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
+  search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
+  library: '<path d="M4 4v16M9 4v16m5-15 5-1 3 15-5 1Z"/>',
+  left: '<path d="m15 5-7 7 7 7"/>',
+  right: '<path d="m9 5 7 7-7 7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  pin: '<path d="m15 3 6 6-4 1-3 5-3-1-6 6m4-9-1-3 5-3Z"/>',
+  sort: '<path d="M4 6h16M4 12h11M4 18h6"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  play: '<path d="m9 5 11 7-11 7Z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M8 5v14m8-14v14" stroke-width="4"/>',
+  previous: '<path d="M6 5v14"/><path d="m19 5-10 7 10 7Z" fill="currentColor" stroke="none"/>',
+  next: '<path d="M18 5v14"/><path d="M5 5v14l10-7Z" fill="currentColor" stroke="none"/>',
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>',
+  shuffle: '<path d="M3 6h3c4 0 8 12 12 12h3m-4-4 4 4-4 4M3 18h3c1.6 0 3.3-2 5-4.5M14 7.7C15.4 6.6 16.7 6 18 6h3m-4-4 4 4-4 4"/>',
+  repeat: '<path d="m17 1 4 4-4 4M3 11V8a3 3 0 0 1 3-3h15M7 23l-4-4 4-4m14-4v5a3 3 0 0 1-3 3H3"/>',
+  volume: '<path d="m11 4-6 5H2v6h3l6 5Zm4 4a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
+  muted: '<path d="m11 4-6 5H2v6h3l6 5Zm5 5 6 6m0-6-6 6"/>',
+  queue: '<path d="M4 5h16M4 11h16M4 17h7m4-2 6 4-6 4Z"/>',
+  device: '<rect x="3" y="3" width="18" height="13" rx="2"/><path d="M8 21h8m-4-5v5"/>',
+  expand: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
+  upload: '<path d="M12 16V3M7 8l5-5 5 5M4 16v5h16v-5"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  more: '<circle cx="4" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="20" cy="12" r="1"/>',
+  note: '<path d="M9 18V5l12-2v13M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="18" cy="16" rx="3" ry="3"/>',
+  lyrics: '<path d="M4 4h16v13H9l-5 4Zm4 5h8m-8 4h5"/>',
+  arrowDown: '<path d="m6 9 6 6 6-6"/>',
+};
+
+export function icon(name, className = '') {
+  return `<svg class="icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.note}</svg>`;
+}
