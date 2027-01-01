@@ -17,7 +17,7 @@ function offlineShell() {
         for (const entry of await readdir(directory, { withFileTypes: true })) {
           const filename = path.join(directory, entry.name);
           if (entry.isDirectory()) await walk(filename);
-          else if (/\.(html|js|css|svg|webp|woff2)$/.test(entry.name) && entry.name !== 'sw.js') {
+          else if (/\.(html|js|css|svg|webp|woff2|png|webmanifest)$/.test(entry.name) && entry.name !== 'sw.js') {
             files.push('/' + path.relative(output, filename).replaceAll('\\', '/'));
             hash.update(await readFile(filename));
           }
@@ -37,6 +37,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  if (new URL(request.url).pathname === '/config.json') return;
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(() => caches.match('/index.html')));
     return;

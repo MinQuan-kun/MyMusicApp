@@ -1,6 +1,28 @@
 # Kết quả kiểm chứng
 
-## Web UI mới
+## Mobile 0.2.0 — bản phát hành thử nghiệm
+
+### Web
+
+- `node --test src/auth.test.js`: 5 kiểm thử qua. Credential thử nghiệm được ký bằng khóa tạm; kiểm tra chữ ký, audience, issuer, nonce, hạn dùng, thời gian phát hành, callback lặp và đăng xuất khi đang xác minh. Không dùng tài khoản Google giả để báo đăng nhập thật.
+- `npm run build` thành công. JavaScript 75,08 KB (25,40 KB gzip), CSS 45,17 KB (9,96 KB gzip), chưa tính ảnh/font.
+- Chromium qua agent-browser: không tràn ngang ở 320/360/390/430 px, landscape 844×390 và desktop 1440×900. Navigation mobile, tìm kiếm giữ focus, thư viện, full player và tài khoản hoạt động; nút điều khiển chính đạt 44 px trở lên.
+- Nhập hai WAV im lặng: phát thực, tua 45 giây, chuyển bài, thích và trạng thái mini/full player đồng bộ. Tải lại offline khôi phục file, bài cuối và yêu thích; nhạc cục bộ vẫn phát.
+- Queue mobile có backdrop, inert, bẫy Tab và Escape; đóng queue mở từ full player trả focus về mini player. Nút mở queue từ full player cũng hoạt động khi panel desktop đã mở.
+- Web Client ID công khai của chủ dự án đã có trong `config.json`. Nút Google Identity Services chính thức tải thành công tại `http://127.0.0.1:4173/`, không có lỗi JavaScript trong lượt kiểm tra cuối. Chưa thử hoàn tất đăng nhập với tài khoản Google thật, origin triển khai thật hoặc Safari/iOS.
+
+### Android
+
+- 7 unit tests qua, 1 network smoke test bỏ qua. Lint debug: 0 lỗi, 68 cảnh báo, gồm cảnh báo thư viện/lint/toolchain cũ; chưa coi đây là bản không có cảnh báo.
+- Build release thành công sau khi thêm Web Client ID công khai làm mặc định. `apksigner verify --print-certs` thành công; package `com.minh.mikumusic`, versionCode `2`, versionName `0.2.0`.
+- APK khoảng 2,75 MB, giữ khóa ký release hiện tại: SHA-1 `32:D7:D8:3F:F9:A8:15:27:28:F9:21:CA:AC:C2:34:04:E0:FE:F5:F5`.
+- Cài cập nhật bằng `adb install -r` thành công trên AOSP ATD API 35, giữ nguyên 5 bài offline. UI hierarchy bản APK cuối xác nhận header tài khoản/thêm nhạc, tìm kiếm, bộ lọc, thư viện, mini player và navigation.
+- Emulator host bị ngắt kết nối/thoát trong lượt kiểm tra UI, nên chưa hoàn tất kiểm tra trực quan, luồng tài khoản và phát nền của bản 0.2.0. Ảnh Android đen từ lượt lỗi không được dùng làm preview.
+- ATD không có Google Play services. Chưa kiểm chứng đăng nhập/hủy/đăng xuất Google thật, RAM/pin hoặc phát nền dài hạn trên điện thoại thật. Android OAuth client/package/SHA-1 do chủ dự án quản lý trong Google Cloud; Client ID công khai không thay thế kiểm chứng trên thiết bị.
+
+Web vẫn dừng khi đóng tab; APK dùng native Media3 để phát nền. Không có đồng bộ nhạc/playlist qua Google. Không kiểm chứng lại nguồn YouTube trong lượt mobile này.
+
+## Web UI — kết quả trước mobile 0.2
 
 Kiểm tra trên bản production Vite bằng Chromium qua agent-browser:
 
@@ -20,4 +42,4 @@ Chưa kiểm chứng Safari/iOS, Firefox hoặc hành vi khóa màn hình trên 
 - Android: 5 test qua, 1 test mạng bỏ qua; lint và build APK qua. Đã thử giao diện 360dp, font scale 1.3, tìm kiếm, màn hình player, phát WAV offline, tự chuyển bài và phát nền trong lượt kiểm tra ngắn.
 - Chưa hoàn tất kiểm tra trực quan cuối bản Windows; file picker Android chưa thử trên ATD do thiếu DocumentsUI. Chưa đo RAM, pin và phát nền lâu dài trên điện thoại thật.
 
-Không chạy lại build native trong lần đổi giao diện web này.
+Đây là kết quả lịch sử của lần đổi giao diện web trước mobile 0.2; kết quả build và giới hạn kiểm tra bản mới được ghi ở đầu tài liệu.

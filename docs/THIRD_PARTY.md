@@ -10,3 +10,7 @@ Windows uses [Slint](https://slint.dev/license/) under its applicable desktop ro
 Runtime versions, official download URLs, sizes and SHA-256 digests are pinned in `apps/windows/tools-manifest.json`. Update this manifest and test metadata resolution before releasing updated helpers. No updater automatically executes code from arbitrary URLs.
 
 Build tooling downloads Gradle, Android SDK from Google and optional Windows SDK NuGet packages from Microsoft. Those retain their respective vendor licenses and stay outside the distributed app package.
+
+Google sign-in on Android uses AndroidX Credential Manager (Apache-2.0) and Google's GoogleID library under its applicable Google SDK terms. Web sign-in uses Google Identity Services hosted by Google; it loads only for sign-in. Token verification uses [jose](https://github.com/panva/jose) (MIT), pinned by `apps/web/package-lock.json`.
+
+The web UI bundles Inter under SIL Open Font License (`apps/web/public/fonts/OFL.txt`). Landscape image sources are recorded in `apps/web/public/art/credits.json`; anime artwork was supplied by the user. No demo music recordings are bundled.

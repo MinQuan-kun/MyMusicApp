@@ -1,8 +1,11 @@
 import './style.css';
+import './mobile.css';
 import { icon } from './icons.js';
 import { sampleTracks, mixes, playlists } from './data.js';
 import { createAudioPlayer } from './audio.js';
 import { loadLibrary, importAudioFiles, removeLocalTrack } from './library.js';
+import { createAccountPanel } from './account.js';
+import { createExpandedPlayer } from './player-panel.js';
 
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
@@ -31,7 +34,7 @@ $('#app').innerHTML = `
       ${action('home', 'Trang chủ', 'home', 'home-button active')}
       <label class="global-search">${icon('search')}<input id="global-search" type="search" placeholder="Hôm nay bạn muốn nghe gì?" aria-label="Tìm bài hát, nghệ sĩ hoặc playlist" autocomplete="off"/><kbd>Ctrl K</kbd><span class="search-divider"></span>${icon('library')}</label>
     </div>
-    <div class="topbar-end"><span class="local-badge">${icon('device')}Không gian của bạn</span><button class="pill import-top" data-action="import" aria-label="Nhập nhạc">${icon('plus')}<span>Nhập nhạc</span></button><button class="avatar" data-action="profile" aria-label="Thông tin thư viện cá nhân">Q</button></div>
+    <div class="topbar-end"><span class="local-badge">${icon('device')}Không gian của bạn</span><button class="pill import-top" data-action="import" aria-label="Nhập nhạc">${icon('plus')}<span>Nhập nhạc</span></button><button class="avatar" data-action="profile" aria-label="Tài khoản và đăng nhập Google">${icon('user')}</button></div>
   </header>
   <div class="workspace ${state.collapsed ? 'sidebar-collapsed' : ''} ${state.rightOpen ? '' : 'right-hidden'}">
     <aside class="sidebar" aria-label="Thư viện của bạn">
@@ -49,9 +52,26 @@ $('#app').innerHTML = `
     <div class="player-center"><div class="playback-controls">${action('shuffle', 'Phát ngẫu nhiên', 'shuffle', '', 'aria-pressed="false"')}${action('previous', 'Bài trước', 'previous')}<button class="play-main" id="play-button" data-action="play" aria-label="Phát">${icon('play')}</button>${action('next', 'Bài tiếp theo', 'next')}${action('repeat', 'Lặp lại: tắt', 'repeat', '', 'aria-pressed="false"')}</div><div class="scrubber"><span id="elapsed">0:00</span><input id="seek" class="range" type="range" min="0" max="218" value="0" step="0.1" aria-label="Vị trí phát" disabled/><span id="duration">3:38</span></div></div>
     <div class="player-tools">${action('lyrics', 'Lời bài hát', 'lyrics')}${action('toggle-right', 'Ẩn hàng đợi', 'queue', 'queue-toggle', `aria-expanded="${state.rightOpen}"`)}<div class="device-wrapper">${action('device', 'Thiết bị phát', 'device', '', 'aria-expanded="false"')}<div class="device-popover" id="device-popover" hidden role="dialog" aria-label="Thiết bị phát"><div class="device-illustration">${icon('device')}</div><strong>Đang nghe trên thiết bị này</strong><p>Miku Music · Trình duyệt web</p><div>${icon('check')}Nhạc của bạn được lưu cục bộ</div><small>Thư viện thuộc trình duyệt này. Hãy giữ bản gốc của các tệp nhạc.</small></div></div>${action('mute', 'Tắt âm', 'volume')}<input id="volume" class="range volume" type="range" min="0" max="1" step="0.01" value="0.65" aria-label="Âm lượng"/>${action('fullscreen', 'Toàn màn hình', 'expand', 'fullscreen-button')}</div>
   </footer>
+  <nav class="mobile-nav" aria-label="Điều hướng chính"><button data-action="home" data-mobile-tab="home" class="active" aria-current="page">${icon('home')}<span>Trang chủ</span></button><button data-action="search-page" data-mobile-tab="search">${icon('search')}<span>Tìm kiếm</span></button><button data-view="library" data-mobile-tab="library">${icon('library')}<span>Thư viện</span></button><button data-action="profile" data-mobile-tab="account">${icon('user')}<span>Tài khoản</span></button></nav>
+  <div class="panel-backdrop" id="panel-backdrop" hidden></div>
   <input type="file" id="file-input" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac,.opus,.webm,.aiff,.aif" multiple hidden/>
   <div id="toast" role="status" aria-live="polite"></div>
 `;
+
+$('#player-title').dataset.action = 'open-player';
+$('.now-art').dataset.action = 'open-player';
+const expandedPlayer = createExpandedPlayer({
+  onSeek: (seconds) => player.seek(seconds),
+  onVolume: (volume) => { player.setMuted(false); player.setVolume(volume); saveSetting('miku-volume', volume); },
+});
+const accountPanel = createAccountPanel({ onProfile(profile) {
+  const avatar = $('.avatar');
+  avatar.replaceChildren();
+  if (profile?.picture) { const picture = document.createElement('img'); picture.src = profile.picture; picture.alt = ''; picture.referrerPolicy = 'no-referrer'; avatar.append(picture); }
+  else if (profile) avatar.textContent = profile.name.slice(0, 1).toUpperCase();
+  else avatar.innerHTML = icon('user');
+  avatar.setAttribute('aria-label', profile ? `Tài khoản ${profile.name}` : 'Tài khoản và đăng nhập Google');
+} });
 
 function toast(message) {
   clearTimeout(toastTimer);
@@ -83,12 +103,40 @@ function getViewTracks() {
   return mix ? mix.ids.map((id) => state.tracks.find((track) => track.id === id)).filter(Boolean) : state.tracks.slice(0, 5);
 }
 
+function updateMobileNavigation() {
+  const tab = state.view === 'home' ? 'home' : state.view === 'search' ? 'search' : 'library';
+  document.querySelectorAll('[data-mobile-tab]').forEach((button) => {
+    const active = button.dataset.mobileTab === tab;
+    button.classList.toggle('active', active);
+    if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+  });
+}
+
+function renderMobileLibrary() {
+  const count = state.tracks.filter((track) => track.local).length;
+  $('#main-view').innerHTML = `<div class="library-page-heading"><div><span class="eyebrow muted">GÓC NHẠC CỦA RIÊNG BẠN</span><h1>Thư viện</h1><p>${count} bài trên thiết bị · ${state.likes.size} bài đã thích</p></div><button class="pill primary" data-action="import">${icon('plus')}Nhập nhạc</button></div><div class="library-page-grid">${playlists.map((item) => `<button class="library-item" data-view="${item.id}"><span class="library-art ${item.special ? 'liked-art' : ''} ${item.local ? 'local-art' : ''}">${item.art ? `<img src="${item.art}" alt=""/>` : icon(item.special ? 'heart' : 'note')}</span><span class="library-item-copy"><strong>${item.title}</strong><span>${item.special ? `${state.likes.size} bài hát` : item.local ? `${count} bài hát · Nghe offline` : item.subtitle}</span></span>${icon('right')}</button>`).join('')}</div><div class="offline-info">${icon('download')}<div><h2>Nhạc của bạn, luôn bên bạn.</h2><p>File được lưu trong trình duyệt này. Nghe offline, không cần đăng nhập. Hãy giữ bản gốc của các tệp nhạc.</p></div></div>`;
+}
+
+function renderSearchResults() {
+  const results = $('#search-results');
+  if (!results) return;
+  const tracks = getViewTracks();
+  results.innerHTML = `<h2 class="search-results-heading">${state.query ? `Kết quả cho “${esc(state.query)}”` : 'Khám phá bài hát'}</h2>${trackTable(tracks)}`;
+  updatePlayer();
+}
+
 function trackTable(tracks) {
   if (!tracks.length) return `<div class="empty-state"><span>${icon(state.view === 'liked' ? 'heart' : state.view === 'search' ? 'search' : 'note')}</span><h3>${state.view === 'liked' ? 'Giữ lại những giai điệu bạn thích' : state.view === 'search' ? 'Chưa tìm thấy bài hát' : 'Thư viện đang chờ nhạc của bạn'}</h3><p>${state.view === 'liked' ? 'Nhấn trái tim cạnh một bài hát để lưu vào đây.' : state.view === 'search' ? 'Thử tên bài hát, nghệ sĩ hoặc nhập thêm nhạc.' : 'Chọn file từ thiết bị. Nhạc được lưu trong trình duyệt để nghe offline.'}</p><button class="pill primary" data-action="import">${icon('plus')}Nhập nhạc của bạn</button></div>`;
   return `<div class="track-table" role="table" aria-label="Danh sách bài hát"><div class="track-table-head" role="row"><span role="columnheader">#</span><span role="columnheader">Tiêu đề</span><span class="album-cell" role="columnheader">Album</span><span role="columnheader" aria-label="Yêu thích"></span><span class="duration-header" role="columnheader" aria-label="Thời lượng">${icon('clock')}</span><span role="columnheader" aria-label="Thêm vào hàng đợi hoặc xóa"></span></div>${tracks.map((track, index) => `<div class="track-row ${track.id === state.current.id ? 'current-track' : ''}" role="row" data-track-row="${esc(track.id)}"><span class="track-index" role="cell"><span class="track-number">${index + 1}</span><button data-play="${esc(track.id)}" aria-label="Phát ${esc(track.title)}">${icon('play')}</button></span><div class="track-name" role="cell"><img src="${track.art}" alt="" loading="lazy"/><div><button class="track-title text-button" data-play="${esc(track.id)}">${esc(track.title)}</button><span>${track.local ? `<span class="downloaded">${icon('download')}</span>` : ''}${esc(track.artist)}${track.local ? '' : '<span class="sample-tag">MẪU</span>'}</span></div></div><span class="album-cell" role="cell">${esc(track.album)}</span><span role="cell"><button class="icon-button track-like ${state.likes.has(track.id) ? 'is-liked' : ''}" data-like="${esc(track.id)}" aria-label="${state.likes.has(track.id) ? 'Bỏ thích' : 'Thích'} ${esc(track.title)}" aria-pressed="${state.likes.has(track.id)}">${icon('heart')}</button></span><span class="track-duration" role="cell">${track.duration ? time(track.duration) : '—'}</span><span role="cell">${track.local ? `<button class="icon-button row-action" data-delete="${esc(track.id)}" aria-label="Xóa ${esc(track.title)} khỏi thiết bị" title="Xóa khỏi thư viện">${icon('close')}</button>` : `<button class="icon-button row-action" data-queue="${esc(track.id)}" aria-label="Thêm ${esc(track.title)} vào hàng đợi" title="Thêm vào hàng đợi">${icon('plus')}</button>`}</span></div>`).join('')}</div>`;
 }
 
 function renderMain() {
+  updateMobileNavigation();
+  if (state.view === 'library') { renderMobileLibrary(); renderLibrary(); return; }
+  if (state.view === 'search') {
+    $('#main-view').innerHTML = `<section class="search-page"><h1>Tìm kiếm</h1><label class="mobile-search-field">${icon('search')}<input id="mobile-search-input" type="search" value="${esc(state.query)}" placeholder="Bài hát, nghệ sĩ hoặc album" aria-label="Tìm trong thư viện nhạc" autocomplete="off"/></label><div id="search-results"></div></section>`;
+    renderSearchResults(); renderLibrary(); return;
+  }
   const isHome = state.view === 'home';
   const mix = mixes.find((item) => item.id === state.view);
   const visibleMixes = state.filter === 'all' ? mixes : mixes.filter((item) => item.category === state.filter);
@@ -118,12 +166,14 @@ function renderRight() {
     <section class="artist-card"><div class="artist-card-image"><span>Góc nhỏ Miku Music</span></div><div class="artist-card-body"><h3>Your little music escape.</h3><p>Những bản mix cho ngày dài, góc làm việc và những chuyến đi. Một không gian chỉ dành cho âm nhạc của bạn.</p></div></section>
     <section class="lyrics-card" id="lyrics-card"><div class="right-section-heading"><h3>Lời bài hát</h3>${icon('lyrics')}</div><p>Để giai điệu kể câu chuyện.</p><small>Chưa có lời cho bài hát này.</small></section>
   `;
+  if (state.rightOpen && innerWidth <= 720) $('#right-panel button')?.focus();
 }
 
 function updatePlayer() {
   const track = state.current;
   const audio = state.audio;
   const duration = audio.duration || track.duration || 0;
+  expandedPlayer.update({ track, audio, liked: state.likes.has(track.id), shuffle: state.shuffle, repeat: state.repeat });
   $('#player-art').src = track.art;
   $('#player-title').textContent = track.title;
   $('#player-artist').innerHTML = `${esc(track.artist)}${track.local ? '' : '<span class="sample-label"> · Bản mẫu</span>'}`;
@@ -174,6 +224,7 @@ if (typeof savedVolume === 'number') player.setVolume(savedVolume);
 function selectTrack(track, play = true) {
   if (!track) return;
   state.current = track;
+  saveSetting('miku-current-track', track.id);
   lastError = '';
   const playable = player.load(track);
   renderRight();
@@ -233,6 +284,7 @@ function advance(direction, ended = false) {
 }
 
 function navigate(view) {
+  expandedPlayer.close();
   state.view = view;
   if (view !== 'search') { state.query = ''; $('#global-search').value = ''; }
   renderMain();
@@ -257,13 +309,31 @@ function likeTrack(id) {
   updatePlayer();
 }
 
+let queueOpener;
 function toggleRight(force) {
+  const wasModal = state.rightOpen && $('#right-panel').getAttribute('aria-modal') === 'true';
+  if (!state.rightOpen) queueOpener = document.activeElement;
   state.rightOpen = typeof force === 'boolean' ? force : !state.rightOpen;
+  if (state.rightOpen) expandedPlayer.close();
   $('.workspace').classList.toggle('right-hidden', !state.rightOpen);
   const button = $('.queue-toggle');
   button.setAttribute('aria-expanded', state.rightOpen);
   button.setAttribute('aria-label', state.rightOpen ? 'Ẩn hàng đợi' : 'Hiện hàng đợi');
   button.classList.toggle('active-control', state.rightOpen);
+  const modal = state.rightOpen && innerWidth <= 720;
+  $('#panel-backdrop').hidden = !modal;
+  $('#panel-backdrop').classList.toggle('is-open', modal);
+  for (const selector of ['.topbar', '#main-view', '.sidebar', '.player', '.mobile-nav']) $(selector).inert = modal;
+  if (modal) { $('#right-panel').setAttribute('role', 'dialog'); $('#right-panel').setAttribute('aria-modal', 'true'); $('#right-panel button')?.focus(); }
+  else {
+    $('#right-panel').removeAttribute('role'); $('#right-panel').removeAttribute('aria-modal');
+    if (wasModal) {
+      const visibleOpener = queueOpener?.isConnected && queueOpener.getClientRects().length
+        && !queueOpener.closest('[inert], dialog:not([open])');
+      (visibleOpener ? queueOpener : $('.now-art')).focus();
+      queueOpener = undefined;
+    }
+  }
 }
 
 document.addEventListener('click', async (event) => {
@@ -309,7 +379,9 @@ document.addEventListener('click', async (event) => {
   switch (button.dataset.action) {
     case 'home': state.filter = 'all'; navigate('home'); break;
     case 'import': $('#file-input').click(); break;
-    case 'profile': navigate('local'); break;
+    case 'profile': accountPanel.open(); break;
+    case 'open-player': expandedPlayer.open(); break;
+    case 'search-page': navigate('search'); $('#mobile-search-input')?.focus(); break;
     case 'collapse': state.collapsed = !state.collapsed; $('.workspace').classList.toggle('sidebar-collapsed', state.collapsed); saveSetting('miku-sidebar', state.collapsed); $('[data-action="collapse"]').setAttribute('aria-label', state.collapsed ? 'Mở rộng thư viện' : 'Thu gọn thư viện'); $('[data-action="collapse"]').setAttribute('aria-expanded', !state.collapsed); break;
     case 'library-search': $('#library-search').hidden = !$('#library-search').hidden; if (!$('#library-search').hidden) $('#library-search').focus(); break;
     case 'sort': state.sort = !state.sort; button.innerHTML = `${state.sort ? 'Tên A–Z' : 'Gần đây'} ${icon('sort')}`; renderLibrary(); break;
@@ -321,6 +393,7 @@ document.addEventListener('click', async (event) => {
     case 'repeat': state.repeat = (state.repeat + 1) % 3; updatePlayer(); toast(['Đã tắt lặp lại.', 'Lặp lại hàng đợi.', 'Lặp lại bài hiện tại.'][state.repeat]); break;
     case 'like-current': likeTrack(state.current.id); break;
     case 'toggle-right': toggleRight(); break;
+    case 'open-queue': toggleRight(true); break;
     case 'expand-queue': state.queueExpanded = !state.queueExpanded; renderRight(); break;
     case 'lyrics': toggleRight(true); $('#lyrics-card').scrollIntoView({ behavior: 'smooth', block: 'center' }); break;
     case 'mute': if (state.audio.muted) player.setMuted(false); else if (!state.audio.volume) player.setVolume(.65); else player.setMuted(true); break;
@@ -333,24 +406,34 @@ document.addEventListener('click', async (event) => {
 $('#global-search').addEventListener('input', (event) => {
   state.query = event.target.value.trim(); state.view = state.query ? 'search' : 'home'; renderMain(); updatePlayer();
 });
+document.addEventListener('input', (event) => { if (event.target.id === 'mobile-search-input') { state.query = event.target.value.trim(); $('#global-search').value = state.query; renderSearchResults(); } });
+$('#panel-backdrop').addEventListener('click', () => toggleRight(false));
+matchMedia('(max-width: 720px)').addEventListener('change', () => toggleRight(false));
 $('#library-search').addEventListener('input', (event) => { state.libraryQuery = event.target.value.trim().toLocaleLowerCase('vi'); renderLibrary(); });
 $('#seek').addEventListener('input', (event) => player.seek(Number(event.target.value)));
 $('#volume').addEventListener('input', (event) => { const volume = Number(event.target.value); player.setMuted(false); player.setVolume(volume); saveSetting('miku-volume', volume); });
 $('#file-input').addEventListener('change', async (event) => {
   if (importing) return;
   importing = true;
+  document.querySelectorAll('[data-action="import"]').forEach((button) => { button.disabled = true; });
   try {
     const imported = await importAudioFiles(event.target.files);
     if (!imported.length) { toast('Chọn tệp nhạc MP3, WAV, FLAC, OGG hoặc M4A hợp lệ.'); return; }
     state.tracks.push(...imported);
+    navigator.storage?.persist?.().catch(() => {});
     replaceQueue(state.tracks.filter((track) => track.local), imported[0].id);
     navigate('local');
     selectTrack(imported[0], false);
     toast(`Đã lưu ${imported.length} bài hát. Nhấn phát để bắt đầu nghe.`);
   } catch (error) { toast(error.message); }
-  finally { importing = false; event.target.value = ''; }
+  finally { importing = false; event.target.value = ''; document.querySelectorAll('[data-action="import"]').forEach((button) => { button.disabled = false; }); }
 });
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Tab' && state.rightOpen && innerWidth <= 720) {
+    const buttons = [...$('#right-panel').querySelectorAll('button')].filter((button) => !button.disabled && button.getClientRects().length);
+    if (event.shiftKey && document.activeElement === buttons[0]) { event.preventDefault(); buttons.at(-1)?.focus(); }
+    else if (!event.shiftKey && document.activeElement === buttons.at(-1)) { event.preventDefault(); buttons[0]?.focus(); }
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); $('#global-search').focus(); return; }
   if (event.key === 'Escape') { $('#device-popover').hidden = true; $('[data-action="device"]').setAttribute('aria-expanded', 'false'); if (innerWidth <= 1150 && state.rightOpen) toggleRight(false); }
   if (event.code === 'Space' && !event.target.matches('input, textarea, button, a, [contenteditable]')) { event.preventDefault(); if (state.current.src) player.toggle(); else selectTrack(state.current); }
@@ -362,7 +445,12 @@ if ('mediaSession' in navigator) {
 }
 
 renderLibrary(); renderMain(); renderRight(); updatePlayer(); toggleRight(state.rightOpen);
-loadLibrary().then((tracks) => { state.tracks.push(...tracks); renderLibrary(); if (state.view === 'local' || state.view === 'liked') renderMain(); }).catch((error) => toast(error.message));
+loadLibrary().then((tracks) => {
+  state.tracks.push(...tracks); renderLibrary();
+  if (['local', 'liked', 'library', 'search'].includes(state.view)) renderMain();
+  const current = tracks.find((track) => track.id === readSetting('miku-current-track', ''));
+  if (current) { replaceQueue(tracks, current.id); selectTrack(current, false); }
+}).catch((error) => toast(error.message));
 
 // Production shell is cached after the first visit; imported audio lives in IndexedDB.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

@@ -15,10 +15,16 @@ import android.text.TextWatcher
 import android.view.*
 import android.widget.*
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -30,6 +36,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
@@ -60,13 +68,20 @@ class MainActivity : ComponentActivity() {
     private lateinit var playlistPage: ScrollView
     private lateinit var settingsPage: ScrollView
     private lateinit var playlistCards: LinearLayout
-    private lateinit var emptyState: LinearLayout
+    private lateinit var emptyState: ScrollView
     private lateinit var emptyTitle: TextView
     private lateinit var emptyHint: TextView
     private lateinit var sectionTitle: TextView
     private lateinit var playlistOptions: ImageButton
     private lateinit var allChip: TextView
     private lateinit var offlineChip: TextView
+    private lateinit var accountButton: ImageButton
+    private lateinit var accountTitle: TextView
+    private lateinit var accountDetail: TextView
+    private lateinit var accountHint: TextView
+    private lateinit var accountAction: Button
+    private var accountDialog: AlertDialog? = null
+    private var accountBusy = false
     private val navigation = mutableMapOf<String, LinearLayout>()
     private var playerDialog: Dialog? = null
     private var expandedPlayer: PlayerViews? = null
@@ -123,6 +138,14 @@ class MainActivity : ComponentActivity() {
         savedInstanceState?.getString("query")?.let { search.setText(it) }
         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         handleShare(intent)
+        onBackPressedDispatcher.addCallback(this) {
+            when {
+                page != "library" -> navigate("library")
+                search.text.isNotEmpty() -> search.setText("")
+                viewKey != "all" -> { viewKey = "all"; filter() }
+                else -> { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
+            }
+        }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("view", viewKey); outState.putString("query", search.text.toString())
@@ -158,12 +181,16 @@ class MainActivity : ComponentActivity() {
         controllerFuture?.let { MediaController.releaseFuture(it) }; controllerFuture = null
         super.onStop()
     }
-    private val ink = Color.rgb(234, 247, 247)
-    private val muted = Color.rgb(151, 175, 184)
-    private val mint = Color.rgb(82, 224, 206)
-    private val base = Color.rgb(11, 20, 32)
-    private val surface = Color.rgb(20, 37, 50)
-    private val raised = Color.rgb(27, 47, 61)
+    override fun onDestroy() {
+        accountDialog?.dismiss()
+        super.onDestroy()
+    }
+    private val ink = Color.WHITE
+    private val muted = Color.rgb(163, 163, 168)
+    private val mint = Color.rgb(30, 215, 96)
+    private val base = Color.rgb(18, 18, 18)
+    private val surface = Color.rgb(24, 24, 24)
+    private val raised = Color.rgb(31, 31, 31)
     private fun dp(value: Int) = (resources.displayMetrics.density * value).toInt()
     private fun text(value: String, size: Float = 14f, color: Int = ink) = TextView(this).apply {
         text = value; textSize = size; setTextColor(color); includeFontPadding = false
@@ -172,10 +199,10 @@ class MainActivity : ComponentActivity() {
         setColor(color); cornerRadius = dp(radius).toFloat(); border?.let { setStroke(dp(1), it) }
     }
     private fun ripple(color: Int = Color.TRANSPARENT, radius: Int = 14) = RippleDrawable(
-        ColorStateList.valueOf(Color.argb(42, 82, 224, 206)), rounded(color, radius), rounded(Color.WHITE, radius))
+        ColorStateList.valueOf(Color.argb(32, 255, 255, 255)), rounded(color, radius), rounded(Color.WHITE, radius))
     private fun button(value: String, action: () -> Unit) = Button(this).apply {
         text = value; isAllCaps = false; textSize = 13f; minWidth = 0; minimumHeight = dp(48)
-        setTextColor(ink); background = ripple(raised, 12)
+        setTextColor(ink); background = ripple(raised, 24)
         setPadding(dp(16), 0, dp(16), 0); setOnClickListener { action() }
     }
     private fun iconButton(icon: Int, label: String, accent: Boolean = false, action: () -> Unit) = ImageButton(this).apply {
@@ -217,11 +244,13 @@ class MainActivity : ComponentActivity() {
         val branding = column()
         branding.addView(text("Miku Music", 20f).apply { setTypeface(typeface, Typeface.BOLD) })
         header.addView(branding, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(iconButton(R.drawable.ic_add, "Thêm nhạc", true) { addMusic() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        accountButton = iconButton(R.drawable.ic_account, "Tài khoản") { showAccount() }
+        header.addView(accountButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(iconButton(R.drawable.ic_add, "Thêm nhạc") { addMusic() }, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(header)
         val content = FrameLayout(this)
         libraryPage = column()
-        val hero = FrameLayout(this).apply { background = rounded(surface, 20); clipToOutline = true }
+        val hero = FrameLayout(this).apply { background = rounded(surface, 12); clipToOutline = true }
         hero.visibility = if (compactScreen()) View.GONE else View.VISIBLE
         heroBanner = hero
         val heroArt = image(R.drawable.miku_art).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -230,7 +259,7 @@ class MainActivity : ComponentActivity() {
         heroCopy.addView(text("Nhịp điệu\ncủa riêng bạn.", 23f).apply { setTypeface(typeface, Typeface.BOLD) })
         hero.addView(heroCopy, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
         libraryPage.addView(hero, inset(height = 134, vertical = 6))
-        val searchRow = row().apply { background = rounded(surface, 14); setPadding(dp(12), 0, dp(8), 0) }
+        val searchRow = row().apply { background = rounded(raised, 28); setPadding(dp(16), 0, dp(8), 0) }
         searchRow.addView(image(R.drawable.ic_search).apply { imageTintList = ColorStateList.valueOf(muted) }, LinearLayout.LayoutParams(dp(20), dp(20)))
         search = EditText(this).apply {
             hint = "Tìm bài hát, nghệ sĩ…"; isSingleLine = true; textSize = 14f
@@ -266,11 +295,13 @@ class MainActivity : ComponentActivity() {
             itemAnimator = null; setHasFixedSize(true); clipToPadding = false; setPadding(dp(8), dp(4), dp(8), dp(8))
         }
         listArea.addView(list, FrameLayout.LayoutParams(-1, -1))
-        emptyState = column().apply { gravity = Gravity.CENTER; setPadding(dp(28), dp(12), dp(28), dp(12)); isClickable = false }
-        emptyState.addView(image(R.drawable.ic_headphones).apply { imageTintList = ColorStateList.valueOf(mint); alpha = .75f }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val emptyBody = column().apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(12), dp(24), dp(12)); isClickable = false }
+        emptyBody.addView(image(R.drawable.ic_headphones).apply { imageTintList = ColorStateList.valueOf(muted) }, LinearLayout.LayoutParams(dp(36), dp(36)))
         emptyTitle = text("Thế giới của bạn còn yên ắng", 16f).apply { gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(12), 0, dp(7)) }
         emptyHint = text("Thêm tệp nhạc hoặc link YouTube\nđể bắt đầu nghe nhạc.", 12f, muted).apply { gravity = Gravity.CENTER }
-        emptyState.addView(emptyTitle); emptyState.addView(emptyHint)
+        emptyBody.addView(emptyTitle); emptyBody.addView(emptyHint)
+        emptyBody.addView(button("Thêm nhạc của bạn") { addMusic() }.apply { setTextColor(base); background = ripple(mint, 24) }, inset(width = -2, horizontal = 0, vertical = 16))
+        emptyState = ScrollView(this).apply { isFillViewport = true; addView(emptyBody) }
         listArea.addView(emptyState, FrameLayout.LayoutParams(-1, -1))
         libraryPage.addView(listArea, LinearLayout.LayoutParams(-1, 0, 1f))
         content.addView(libraryPage, FrameLayout.LayoutParams(-1, -1))
@@ -285,10 +316,10 @@ class MainActivity : ComponentActivity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         root.addView(status)
-        val mini = column().apply { background = rounded(surface, 17, raised); setPadding(dp(8), dp(5), dp(8), dp(5)) }
+        val mini = column().apply { background = rounded(raised, 10); setPadding(dp(8), dp(5), dp(8), dp(5)) }
         miniPlayer = mini
         val miniRow = row().apply { setOnClickListener { showPlayer() }; contentDescription = "Mở trình phát"; isFocusable = true; background = ripple() }
-        miniRow.addView(image(R.drawable.brand_logo), LinearLayout.LayoutParams(dp(42), dp(42)))
+        miniRow.addView(image(R.drawable.miku_art).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(surface, 4); clipToOutline = true }, LinearLayout.LayoutParams(dp(42), dp(42)))
         miniRow.gap(10)
         val now = column()
         title = text("Chưa chọn bài hát", 13f).apply { singleLine(this); setTypeface(typeface, Typeface.BOLD) }
@@ -307,12 +338,12 @@ class MainActivity : ComponentActivity() {
         val nav = row().apply { setPadding(dp(12), dp(4), dp(12), dp(3)) }
         bottomNavigation = nav
         for ((key, label, icon) in listOf(Triple("library", "Thư viện", R.drawable.ic_library), Triple("playlists", "Playlist", R.drawable.ic_playlist), Triple("settings", "Cài đặt", R.drawable.ic_settings))) {
-            val item = column().apply { gravity = Gravity.CENTER; setPadding(0, dp(5), 0, dp(5)); isFocusable = true; contentDescription = label; setOnClickListener { navigate(key) } }
+            val item = column().apply { gravity = Gravity.CENTER; minimumHeight = dp(64); setPadding(0, dp(5), 0, dp(5)); isFocusable = true; contentDescription = label; setOnClickListener { navigate(key) } }
             item.addView(image(icon).apply { setPadding(dp(20), dp(4), dp(20), dp(4)) }, LinearLayout.LayoutParams(dp(64), dp(28)))
-            item.addView(text(label, 10f).apply { gravity = Gravity.CENTER; setPadding(0, dp(5), 0, 0) })
-            navigation[key] = item; nav.addView(item, LinearLayout.LayoutParams(0, dp(56), 1f))
+            item.addView(text(label, 11f).apply { gravity = Gravity.CENTER; setPadding(0, dp(5), 0, 0) })
+            navigation[key] = item; nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        root.addView(nav); setContentView(root); navigate(page); updatePlaylistCards(); filter()
+        root.addView(nav); setContentView(root); navigate(page); updatePlaylistCards(); filter(); updateAccountUi()
     }
     private fun chip(label: String, action: () -> Unit) = text(label, 12f).apply {
         gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(18), 0, dp(18), 0)
@@ -344,17 +375,18 @@ class MainActivity : ComponentActivity() {
         val body = column().apply { setPadding(dp(16), dp(12), dp(16), dp(16)) }
         body.addView(text("Cài đặt", 28f).apply { setTypeface(typeface, Typeface.BOLD) })
         body.addView(text("Nhạc của bạn. Luôn trong tay bạn.", 12f, muted).apply { setPadding(0, dp(8), 0, dp(24)) })
-        body.addView(text("SAO LƯU & CHUYỂN MÁY", 10f, mint).apply { letterSpacing = .1f; setPadding(0, 0, 0, dp(10)) })
+        body.addView(accountSettings(), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(24) })
+        body.addView(text("SAO LƯU & CHUYỂN MÁY", 10f, muted).apply { letterSpacing = .1f; setPadding(0, 0, 0, dp(10)) })
         for ((label, detail, id) in listOf(Triple("Xuất danh sách", "Sao lưu bài hát, liên kết và playlist", 3), Triple("Xuất kèm nhạc", "Chuyển cả các tệp đang có trên máy", 4), Triple("Nhập bản sao lưu", "Gộp một thư viện Miku Music khác", 5))) {
             body.addView(settingCard(if (id == 5) R.drawable.ic_download else R.drawable.ic_upload, label, detail) { settingAction(id) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
-        body.addView(text("THƯ VIỆN & TẢI XUỐNG", 10f, mint).apply { letterSpacing = .1f; setPadding(0, dp(18), 0, dp(10)) })
+        body.addView(text("THƯ VIỆN & TẢI XUỐNG", 10f, muted).apply { letterSpacing = .1f; setPadding(0, dp(18), 0, dp(10)) })
         body.addView(settingCard(R.drawable.ic_folder, "Dung lượng thư viện", "Xem dung lượng nhạc trên thiết bị") { settingAction(6) })
         body.gap(8)
         body.addView(settingCard(R.drawable.ic_close, "Hủy tải đang chạy", "Giữ lại các bài đã tải xong") { settingAction(7) })
         val about = row().apply { setPadding(dp(8), dp(30), dp(8), dp(10)); gravity = Gravity.CENTER }
         about.addView(image(R.drawable.brand_logo), LinearLayout.LayoutParams(dp(34), dp(34))); about.gap(10)
-        about.addView(text("Miku Music\nRiêng tư · Nhẹ · Luôn có nhạc", 11f, muted)); body.addView(about)
+        about.addView(text("Miku Music ${BuildConfig.VERSION_NAME}\nRiêng tư · Nhẹ · Luôn có nhạc", 11f, muted)); body.addView(about)
         return ScrollView(this).apply { addView(body); isFillViewport = true }
     }
     private fun settingCard(icon: Int, label: String, detail: String, action: () -> Unit): View {
@@ -364,6 +396,151 @@ class MainActivity : ComponentActivity() {
         card.addView(copy, LinearLayout.LayoutParams(0, -2, 1f)); card.gap(8)
         card.addView(image(R.drawable.ic_chevron_right).apply { imageTintList = ColorStateList.valueOf(muted) }, LinearLayout.LayoutParams(dp(18), dp(18)))
         return card
+    }
+    private fun googleButton(action: () -> Unit) = button("Đăng nhập bằng Google", action).apply {
+        textSize = 14f; setTextColor(Color.rgb(31, 31, 31)); background = ripple(Color.WHITE, 24)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_google, 0, 0, 0)
+        compoundDrawablePadding = dp(12)
+    }
+    private fun accountSettings(): View {
+        val card = column().apply { background = rounded(surface, 14); setPadding(dp(16), dp(17), dp(16), dp(17)) }
+        val heading = row()
+        heading.addView(image(R.drawable.ic_account), LinearLayout.LayoutParams(dp(34), dp(34)))
+        heading.gap(12)
+        val copy = column()
+        accountTitle = text("Tài khoản của bạn", 16f).apply { setTypeface(typeface, Typeface.BOLD) }
+        accountDetail = text("Đang nghe ở chế độ khách", 12f, muted).apply { setPadding(0, dp(6), 0, 0); maxLines = 2 }
+        copy.addView(accountTitle); copy.addView(accountDetail)
+        heading.addView(copy, LinearLayout.LayoutParams(0, -2, 1f)); card.addView(heading)
+        accountHint = text("", 12f, muted).apply { setPadding(0, dp(15), 0, dp(15)); setLineSpacing(dp(3).toFloat(), 1f) }
+        card.addView(accountHint)
+        accountAction = googleButton { if (GoogleAccountSession.profile == null) signInGoogle() else signOutGoogle() }
+        card.addView(accountAction, LinearLayout.LayoutParams(-1, -2))
+        card.addView(button("Thiết lập Google (chủ ứng dụng)") { showGoogleSetup() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        return card
+    }
+    private fun updateAccountUi() {
+        val profile = GoogleAccountSession.profile
+        val configured = GoogleAccountSession.clientId(this).isNotEmpty()
+        accountButton.apply {
+            isEnabled = !accountBusy
+            contentDescription = if (profile == null) "Tài khoản, chưa đăng nhập" else "Tài khoản: ${profile.name}"
+            imageTintList = ColorStateList.valueOf(if (profile == null) ink else mint)
+        }
+        accountTitle.text = profile?.name ?: "Tài khoản của bạn"
+        accountDetail.text = profile?.email?.ifBlank { "Hồ sơ Google · Phiên hiện tại" } ?: "Đang nghe ở chế độ khách"
+        accountHint.text = if (profile != null) "Hồ sơ đang dùng trong phiên này. Nhạc và playlist vẫn ở trên thiết bị, chưa đồng bộ đám mây."
+            else if (configured) "Đăng nhập Google để dùng hồ sơ cá nhân. Bạn vẫn có thể nghe offline mà không cần đăng nhập."
+            else "Đăng nhập Google chưa được thiết lập cho bản cài này. Bạn vẫn có thể nhập nhạc và nghe offline."
+        accountAction.apply {
+            text = if (accountBusy) "Đang kết nối…" else if (profile == null) "Đăng nhập bằng Google" else "Đăng xuất"
+            isEnabled = !accountBusy && (profile != null || configured)
+            alpha = if (isEnabled) 1f else .5f
+            setTextColor(if (profile == null) Color.rgb(31, 31, 31) else ink)
+            background = ripple(if (profile == null) Color.WHITE else raised, 24)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(if (profile == null) R.drawable.ic_google else 0, 0, 0, 0)
+        }
+    }
+    private fun showAccount() {
+        if (accountBusy) return
+        accountDialog?.dismiss()
+        val profile = GoogleAccountSession.profile
+        val configured = GoogleAccountSession.clientId(this).isNotEmpty()
+        val body = column().apply { setPadding(dp(24), dp(8), dp(24), dp(8)) }
+        if (profile != null) {
+            body.addView(text(profile.name, 20f).apply { setTypeface(typeface, Typeface.BOLD) })
+            body.addView(text(profile.email.ifBlank { "Hồ sơ Google · Phiên hiện tại" }, 13f, muted).apply { setPadding(0, dp(7), 0, dp(15)) })
+            body.addView(text("Hồ sơ chỉ dùng trong phiên này. Thư viện và playlist vẫn nằm trên thiết bị này, chưa đồng bộ đám mây.", 13f, muted))
+            body.addView(button("Đăng xuất") { accountDialog?.dismiss(); signOutGoogle() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) })
+        } else {
+            body.addView(text(if (configured) "Một góc âm nhạc mang tên bạn." else "Đăng nhập Google chưa được thiết lập cho bản cài này.", 16f).apply { setTypeface(typeface, Typeface.BOLD) })
+            body.addView(text("Bạn vẫn có thể nhập nhạc, tạo playlist và nghe offline mà không cần tài khoản.", 13f, muted).apply { setPadding(0, dp(12), 0, dp(20)) })
+            if (configured) body.addView(googleButton { accountDialog?.dismiss(); signInGoogle() }, LinearLayout.LayoutParams(-1, -2))
+        }
+        body.addView(button("Thiết lập Google (chủ ứng dụng)") { accountDialog?.dismiss(); showGoogleSetup() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        val scroll = ScrollView(this).apply { addView(body) }
+        accountDialog = AlertDialog.Builder(this).setTitle("Tài khoản Miku Music").setView(scroll).setNegativeButton("Đóng", null).show()
+    }
+    private fun signInGoogle() {
+        if (accountBusy) return
+        if (GoogleAccountSession.clientId(this).isEmpty()) { showAccount(); return }
+        accountBusy = true; updateAccountUi()
+        lifecycleScope.launch {
+            try {
+                val profile = GoogleAccountSession.signIn(this@MainActivity)
+                status.text = "Xin chào, ${profile.name}. Thư viện vẫn lưu trên thiết bị này."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: GetCredentialCancellationException) {
+                status.text = "Đã hủy đăng nhập."
+            } catch (_: GoogleServicesUnavailableException) {
+                status.text = "Dịch vụ Google Play chưa sẵn sàng. Hãy cài hoặc cập nhật để đăng nhập; chế độ offline vẫn hoạt động."
+            } catch (_: NoCredentialException) {
+                status.text = "Chưa tìm thấy tài khoản Google. Hãy thêm tài khoản Google trên thiết bị rồi thử lại."
+            } catch (_: GetCredentialProviderConfigurationException) {
+                status.text = "Thiết bị cần Dịch vụ Google Play để đăng nhập. Chế độ offline vẫn hoạt động."
+            } catch (_: GetCredentialUnsupportedException) {
+                status.text = "Thiết bị chưa hỗ trợ đăng nhập Google. Chế độ offline vẫn hoạt động."
+            } catch (_: Exception) {
+                status.text = "Không thể đăng nhập Google. Kiểm tra mạng, Client ID và SHA-1 trong hướng dẫn thiết lập."
+            } finally {
+                accountBusy = false
+                if (!isDestroyed) updateAccountUi()
+            }
+        }
+    }
+    private fun signOutGoogle() {
+        if (accountBusy) return
+        accountBusy = true; updateAccountUi()
+        lifecycleScope.launch {
+            try {
+                GoogleAccountSession.signOut(this@MainActivity)
+                status.text = "Đã đăng xuất. Nhạc và playlist được giữ nguyên."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status.text = "Đã xóa hồ sơ khỏi phiên này. Thiết bị chưa thể đặt lại bộ chọn tài khoản Google."
+            } finally {
+                accountBusy = false
+                if (!isDestroyed) updateAccountUi()
+            }
+        }
+    }
+    private fun showGoogleSetup() {
+        if (accountBusy) return
+        val body = column().apply { setPadding(dp(24), dp(8), dp(24), dp(8)) }
+        body.addView(text("Dành cho chủ ứng dụng. Tạo Google OAuth client theo hướng dẫn, sau đó dán Web Client ID công khai vào đây. Không nhập client secret.", 13f, muted))
+        val input = EditText(this).apply {
+            hint = "123456…apps.googleusercontent.com"; textSize = 12f; isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            contentDescription = "Google Web Client ID công khai"; setSelectAllOnFocus(true)
+            setText(GoogleAccountSession.clientId(this@MainActivity))
+        }
+        body.addView(input, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        body.addView(text("Để trống để dùng cấu hình có sẵn trong bản cài. Đổi cấu hình sẽ xóa hồ sơ của phiên hiện tại.", 11f, muted).apply { setPadding(0, dp(8), 0, 0) })
+        val scroll = ScrollView(this).apply { addView(body) }
+        val dialog = AlertDialog.Builder(this).setTitle("Thiết lập Google").setView(scroll)
+            .setNegativeButton("Hủy", null).setNeutralButton("Hướng dẫn") { _, _ -> openGoogleHelp() }
+            .setPositiveButton("Lưu", null).create()
+        accountDialog = dialog
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = input.text.toString()
+                if (value.isNotBlank() && GoogleClientId.normalize(value) == null) input.error = "Dùng Web Client ID kết thúc bằng .apps.googleusercontent.com"
+                else {
+                    GoogleAccountSession.configure(this, value)
+                    updateAccountUi(); dialog.dismiss()
+                    status.text = if (GoogleAccountSession.clientId(this).isEmpty()) "Đã gỡ thiết lập Google. Chế độ offline vẫn hoạt động." else "Đã lưu thiết lập Google. Nhấn đăng nhập để kiểm tra."
+                }
+            }
+        }
+        dialog.show()
+    }
+    private fun openGoogleHelp() {
+        val url = "https://github.com/MinQuan-kun/MyMusicApp/blob/main/docs/ANDROID_GOOGLE.md"
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }.onFailure {
+            accountDialog = AlertDialog.Builder(this).setTitle("Hướng dẫn thiết lập Google").setMessage(url).setPositiveButton("Đóng", null).show()
+        }
     }
     private fun updatePlaylistCards() {
         if (!::playlistCards.isInitialized) return
@@ -406,9 +583,10 @@ class MainActivity : ComponentActivity() {
         val bar = row()
         bar.addView(text("ĐANG PHÁT", 11f, mint).apply { letterSpacing = .15f }, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(iconButton(R.drawable.ic_close, "Đóng trình phát") { dialog.dismiss() }, LinearLayout.LayoutParams(dp(48), dp(48))); body.addView(bar)
-        val artwork = FrameLayout(this).apply { background = rounded(surface, 28); clipToOutline = true }
+        val artwork = FrameLayout(this).apply { background = rounded(surface, 12); clipToOutline = true }
         artwork.addView(image(R.drawable.miku_art).apply { scaleType = ImageView.ScaleType.CENTER_CROP }, FrameLayout.LayoutParams(-1, -1))
-        body.addView(artwork, LinearLayout.LayoutParams(-1, dp(230)).apply { topMargin = dp(14); bottomMargin = dp(24) })
+        val artSize = minOf(resources.configuration.screenWidthDp - 48, (resources.configuration.screenHeightDp * .4f).toInt()).coerceAtLeast(160)
+        body.addView(artwork, LinearLayout.LayoutParams(dp(artSize), dp(artSize)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(14); bottomMargin = dp(24) })
         val largeTitle = text("Chưa chọn bài hát", 24f).apply { setTypeface(typeface, Typeface.BOLD); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         val largeArtist = text("Miku Music", 14f, muted).apply { setPadding(0, dp(8), 0, dp(14)); maxLines = 2 }
         body.addView(largeTitle); body.addView(largeArtist)

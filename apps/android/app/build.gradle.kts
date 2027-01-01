@@ -1,6 +1,14 @@
 plugins {
     id("com.android.application")
 }
+val googleWebClientId = providers.gradleProperty("MIKU_GOOGLE_WEB_CLIENT_ID")
+    .orElse(providers.environmentVariable("MIKU_GOOGLE_WEB_CLIENT_ID"))
+    .getOrElse("").trim()
+    // Public OAuth audience for this project; Android registration supplies package/SHA-1.
+    .ifEmpty { "662819733179-na9h80pellpnf5q43fc0ot9ugdgp381e.apps.googleusercontent.com" }
+require(googleWebClientId.isEmpty() || googleWebClientId.matches(Regex("[0-9]+(?:-[A-Za-z0-9_-]+)?\\.apps\\.googleusercontent\\.com"))) {
+    "MIKU_GOOGLE_WEB_CLIENT_ID must be a public Google Web OAuth client ID."
+}
 android {
     namespace = "com.minh.mikumusic"
     compileSdk = 35
@@ -9,10 +17,12 @@ android {
         applicationId = "com.minh.mikumusic"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -39,10 +49,19 @@ android {
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
+    constraints {
+        implementation("androidx.fragment:fragment:1.8.6") {
+            because("Credential provider dependencies must support the Activity Result API")
+        }
+    }
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.0")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
+    implementation("com.google.android.gms:play-services-base:18.5.0")
     implementation("androidx.room:room-runtime:2.7.1")
     annotationProcessor("androidx.room:room-compiler:2.7.1")
     implementation("androidx.media3:media3-exoplayer:1.6.1")
