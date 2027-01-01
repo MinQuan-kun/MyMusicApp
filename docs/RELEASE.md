@@ -2,13 +2,15 @@
 
 Cần Node.js 22+, Git và quyền ghi nội dung repository GitHub. Script không yêu cầu cài thêm dependency hoặc GitHub CLI.
 
+Release dành cho người dùng tải và cài app. Bản Android/web chỉ đính kèm `Miku-Music.apk` và `Miku-Music-Web.zip`; tài liệu cấu hình Google giữ trong thư mục `docs` của repository, checksum dùng để kiểm tra nội bộ, không đính kèm các tệp này vào release.
+
 1. Chạy kiểm thử, build APK bằng `scripts/build-android.ps1` và build web bằng `npm ci`, `npm run build` trong `apps/web`.
-2. Đóng gói nội dung `apps/web/dist` thành ZIP, tạo `SHA256SUMS.txt` cho APK/ZIP và viết release notes. Không đưa khóa ký Android, mật khẩu hay file `.env` vào bản phát hành. Giữ khóa ký hiện tại để APK cập nhật được bản đã cài.
+2. Đóng gói nội dung `apps/web/dist` thành ZIP và viết release notes về tính năng, cách cài dành cho người dùng. Có thể tạo `SHA256SUMS.txt` cho APK/ZIP để kiểm tra nội bộ. Không đưa khóa ký Android, mật khẩu hay file `.env` vào bản phát hành. Giữ khóa ký hiện tại để APK cập nhật được bản đã cài.
 3. Commit và push mã nguồn. Lấy SHA đầy đủ bằng `git rev-parse HEAD`. Release chỉ trỏ tới commit đã có trên GitHub.
 4. Kiểm tra kế hoạch bằng `--dry-run`, rồi chạy cùng lệnh sau khi bỏ cờ đó:
 
 ```powershell
-node scripts/publish-release.mjs --tag v0.2.0 --target <SHA-40-ký-tự> --notes dist/release-notes.md --asset dist/android/Miku-Music.apk --asset dist/Miku-Music-Web.zip --asset dist/SHA256SUMS.txt --dry-run
+node scripts/publish-release.mjs --tag v0.2.0 --target <SHA-40-ký-tự> --notes dist/release-notes.md --asset dist/android/Miku-Music.apk --asset dist/Miku-Music-Web.zip --dry-run
 ```
 
 Repository mặc định lấy từ `origin` thuộc `github.com`; có thể truyền `--repo MinQuan-kun/MyMusicApp`. Dùng `--title` để đổi tên release, `--prerelease` cho bản thử nghiệm. Script không tự commit hoặc push và không thay thế release/tag đã tồn tại.

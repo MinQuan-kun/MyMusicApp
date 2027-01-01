@@ -14,7 +14,7 @@ const usage = `Tạo GitHub release sau khi đã kiểm tra và push commit.
 
 node scripts/publish-release.mjs --tag v0.2.0 --target <full-commit-sha> \
   --notes dist/release-notes.md --asset dist/android/Miku-Music.apk \
-  --asset dist/Miku-Music-Web.zip --asset dist/SHA256SUMS.txt [--prerelease]
+  --asset dist/Miku-Music-Web.zip [--prerelease]
 
 Tùy chọn: --repo owner/repo (mặc định từ origin), --title "Tên release",
           --dry-run (chỉ kiểm tra file và in kế hoạch, không mạng/đăng nhập).
