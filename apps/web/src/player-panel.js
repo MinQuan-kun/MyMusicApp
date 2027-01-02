@@ -15,49 +15,99 @@ export function createExpandedPlayer({ onSeek, onVolume } = {}) {
     <p class="expanded-error" role="status" hidden></p><div class="expanded-volume">${control('mute', 'Tắt âm', 'volume')}<input class="range" type="range" min="0" max="1" step="0.01" value="0.65" aria-label="Âm lượng trình phát"/><span>Âm lượng</span></div>
     <div class="expanded-bottom"><button class="icon-button" data-expanded-device aria-label="Thông tin thiết bị phát" aria-expanded="false">${icon('device')}</button><span>Trên thiết bị này</span><button class="pill" data-action="open-queue">${icon('queue')}Hàng đợi</button></div><p class="expanded-device-info" hidden>Nhạc đang phát trong trình duyệt này. File đã nhập được lưu cục bộ để nghe offline.</p></div>`;
   document.body.append(dialog);
-  const find = (selector) => dialog.querySelector(selector);
-  find('[data-dismiss-player]').addEventListener('click', () => dialog.close());
-  find('[data-expanded-device]').addEventListener('click', (event) => { const info = find('.expanded-device-info'); info.hidden = !info.hidden; event.currentTarget.setAttribute('aria-expanded', !info.hidden); });
-  find('.expanded-timeline input').addEventListener('input', (event) => onSeek?.(Number(event.target.value)));
-  find('.expanded-volume input').addEventListener('input', (event) => onVolume?.(Number(event.target.value)));
+  // Cache DOM refs once instead of re-querying on every timeupdate tick.
+  const els = {
+    dismiss: dialog.querySelector('[data-dismiss-player]'),
+    deviceBtn: dialog.querySelector('[data-expanded-device]'),
+    deviceInfo: dialog.querySelector('.expanded-device-info'),
+    art: dialog.querySelector('.expanded-art img'),
+    title: dialog.querySelector('#expanded-title'),
+    artist: dialog.querySelector('.expanded-artist'),
+    source: dialog.querySelector('.expanded-header strong'),
+    sample: dialog.querySelector('.expanded-sample'),
+    error: dialog.querySelector('.expanded-error'),
+    like: dialog.querySelector('[data-action="like-current"]'),
+    play: dialog.querySelector('[data-action="play"]'),
+    elapsed: dialog.querySelector('.expanded-elapsed'),
+    duration: dialog.querySelector('.expanded-duration'),
+    seek: dialog.querySelector('.expanded-timeline input'),
+    volume: dialog.querySelector('.expanded-volume input'),
+    mute: dialog.querySelector('[data-action="mute"]'),
+    shuffle: dialog.querySelector('[data-action="shuffle"]'),
+    repeat: dialog.querySelector('[data-action="repeat"]'),
+  };
+  let lastPayload = null;
+  let lastPlaying = null;
+  let lastMuted = null;
+
+  els.dismiss.addEventListener('click', () => dialog.close());
+  els.deviceBtn.addEventListener('click', (event) => {
+    els.deviceInfo.hidden = !els.deviceInfo.hidden;
+    event.currentTarget.setAttribute('aria-expanded', !els.deviceInfo.hidden);
+  });
+  els.seek.addEventListener('input', (event) => onSeek?.(Number(event.target.value)));
+  els.volume.addEventListener('input', (event) => onVolume?.(Number(event.target.value)));
+
+  function paintProgress(track, audio) {
+    if (!dialog.open) return;
+    const duration = audio.duration || track.duration || 0;
+    els.elapsed.textContent = formatTime(audio.currentTime);
+    els.duration.textContent = formatTime(duration);
+    els.seek.max = duration || 1;
+    els.seek.value = audio.currentTime;
+    els.seek.disabled = !track.src || !audio.duration;
+    els.seek.style.setProperty('--fill', `${duration ? audio.currentTime / duration * 100 : 0}%`);
+  }
+
+  function paintFull(payload) {
+    const { track, audio, liked, shuffle, repeat } = payload;
+    if (els.art.getAttribute('src') !== track.art) els.art.src = track.art;
+    els.title.textContent = track.title;
+    els.artist.textContent = track.artist;
+    els.source.textContent = track.local ? 'Nhạc trên thiết bị' : 'Miku Daily Mix';
+    els.sample.hidden = track.local;
+    els.error.textContent = audio.error;
+    els.error.hidden = !audio.error;
+    els.like.classList.toggle('is-liked', liked);
+    els.like.setAttribute('aria-pressed', liked);
+    els.like.setAttribute('aria-label', liked ? 'Bỏ thích bài đang chọn' : 'Thích bài đang chọn');
+    if (lastPlaying !== audio.playing) {
+      els.play.innerHTML = icon(audio.playing ? 'pause' : 'play');
+      els.play.setAttribute('aria-label', audio.playing ? 'Tạm dừng' : 'Phát');
+      lastPlaying = audio.playing;
+    }
+    paintProgress(track, audio);
+    els.volume.value = audio.muted ? 0 : audio.volume;
+    els.volume.style.setProperty('--fill', `${audio.muted ? 0 : audio.volume * 100}%`);
+    const isMuted = audio.muted || !audio.volume;
+    if (lastMuted !== isMuted) {
+      els.mute.innerHTML = icon(isMuted ? 'muted' : 'volume');
+      els.mute.setAttribute('aria-label', isMuted ? 'Bật âm' : 'Tắt âm');
+      lastMuted = isMuted;
+    }
+    els.shuffle.classList.toggle('active-control', shuffle);
+    els.shuffle.setAttribute('aria-pressed', shuffle);
+    els.repeat.classList.toggle('active-control', repeat > 0);
+    els.repeat.setAttribute('aria-pressed', repeat > 0);
+    els.repeat.setAttribute('aria-label', `Lặp lại: ${['tắt', 'hàng đợi', 'một bài'][repeat]}`);
+    els.repeat.dataset.repeat = repeat;
+  }
+
   return {
-    open() { if (!dialog.open) dialog.showModal(); },
+    open() {
+      if (!dialog.open) {
+        dialog.showModal();
+        if (lastPayload) paintFull(lastPayload);
+      }
+    },
     close() { if (dialog.open) dialog.close(); },
-    update({ track, audio, liked, shuffle, repeat }) {
-      const duration = audio.duration || track.duration || 0;
-      find('.expanded-art img').src = track.art;
-      find('#expanded-title').textContent = track.title;
-      find('.expanded-artist').textContent = track.artist;
-      find('.expanded-header strong').textContent = track.local ? 'Nhạc trên thiết bị' : 'Miku Daily Mix';
-      find('.expanded-sample').hidden = track.local;
-      find('.expanded-error').textContent = audio.error;
-      find('.expanded-error').hidden = !audio.error;
-      const like = find('[data-action="like-current"]');
-      like.classList.toggle('is-liked', liked);
-      like.setAttribute('aria-pressed', liked);
-      like.setAttribute('aria-label', liked ? 'Bỏ thích bài đang chọn' : 'Thích bài đang chọn');
-      find('[data-action="play"]').innerHTML = icon(audio.playing ? 'pause' : 'play');
-      find('[data-action="play"]').setAttribute('aria-label', audio.playing ? 'Tạm dừng' : 'Phát');
-      find('.expanded-elapsed').textContent = formatTime(audio.currentTime);
-      find('.expanded-duration').textContent = formatTime(duration);
-      const seek = find('.expanded-timeline input');
-      seek.max = duration || 1;
-      seek.value = audio.currentTime;
-      seek.disabled = !track.src || !audio.duration;
-      seek.style.setProperty('--fill', `${duration ? audio.currentTime / duration * 100 : 0}%`);
-      const volume = find('.expanded-volume input');
-      volume.value = audio.muted ? 0 : audio.volume;
-      volume.style.setProperty('--fill', `${audio.muted ? 0 : audio.volume * 100}%`);
-      const mute = find('[data-action="mute"]');
-      mute.innerHTML = icon(audio.muted || !audio.volume ? 'muted' : 'volume');
-      mute.setAttribute('aria-label', audio.muted || !audio.volume ? 'Bật âm' : 'Tắt âm');
-      find('[data-action="shuffle"]').classList.toggle('active-control', shuffle);
-      find('[data-action="shuffle"]').setAttribute('aria-pressed', shuffle);
-      const repeatButton = find('[data-action="repeat"]');
-      repeatButton.classList.toggle('active-control', repeat > 0);
-      repeatButton.setAttribute('aria-pressed', repeat > 0);
-      repeatButton.setAttribute('aria-label', `Lặp lại: ${['tắt', 'hàng đợi', 'một bài'][repeat]}`);
-      repeatButton.dataset.repeat = repeat;
+    updateProgress(track, audio) {
+      if (lastPayload) lastPayload.audio = audio;
+      paintProgress(track, audio);
+    },
+    update(payload) {
+      lastPayload = payload;
+      if (dialog.open) paintFull(payload);
     },
   };
 }

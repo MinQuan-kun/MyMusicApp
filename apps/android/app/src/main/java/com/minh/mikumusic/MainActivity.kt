@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var tracks = emptyList<LibraryDatabase.Track>()
+    private var trackMap = emptyMap<String, LibraryDatabase.Track>()
+    private var offlineCount = 0
     private var playlists = emptyList<LibraryDatabase.Playlist>()
     private var members = emptyMap<String, List<String>>()
     private var visible = emptyList<LibraryDatabase.Track>()
@@ -89,12 +91,20 @@ class MainActivity : ComponentActivity() {
     private var miniPlayer: View? = null
     private var bottomNavigation: View? = null
     private var keyboardVisible = false
+    private var lastTitle: CharSequence = ""
+    private var lastArtist: CharSequence = ""
+    private var lastProgress = -1
+    private var lastTimeText = ""
+    private var lastShuffle: Boolean? = null
+    private var lastRepeat: Int? = null
+    private var tickerRunning = false
     private class PlayerViews(val title: TextView, val artist: TextView, val time: TextView,
         val seek: SeekBar, val play: ImageButton, val shuffle: ImageButton, val repeat: ImageButton)
     private lateinit var adapter: TracksAdapter
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             renderPlayer()
+            syncTicker(player.isPlaying)
             if (viewKey == "queue" && (events.contains(Player.EVENT_TIMELINE_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))) filter()
         }
     }
@@ -107,7 +117,23 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val ticker = object : Runnable {
-        override fun run() { renderPlayer(); handler.postDelayed(this, 500) }
+        override fun run() {
+            if (controller?.isPlaying == true) {
+                renderPlayer()
+                handler.postDelayed(this, 500)
+            } else {
+                tickerRunning = false
+            }
+        }
+    }
+    private fun syncTicker(isPlaying: Boolean) {
+        if (isPlaying && !tickerRunning) {
+            tickerRunning = true
+            handler.postDelayed(ticker, 500)
+        } else if (!isPlaying && tickerRunning) {
+            handler.removeCallbacks(ticker)
+            tickerRunning = false
+        }
     }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val chooseAudio = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -168,13 +194,14 @@ class MainActivity : ComponentActivity() {
         controllerFuture = future
         future.addListener({
             if (controllerFuture === future && !future.isCancelled) runCatching { future.get() }.onSuccess {
-                controller = it; it.addListener(playerListener); renderPlayer(); if (viewKey == "queue") filter()
+                controller = it; it.addListener(playerListener); renderPlayer(); syncTicker(it.isPlaying); if (viewKey == "queue") filter()
             }.onFailure { status.text = "Không kết nối được trình phát: ${it.message}" }
         }, ContextCompat.getMainExecutor(this))
-        refresh(); handler.post(ticker)
+        refresh()
     }
     override fun onStop() {
         playerDialog?.dismiss()
+        tickerRunning = false
         handler.removeCallbacksAndMessages(null)
         unregisterReceiver(changed)
         controller?.removeListener(playerListener); controller = null
@@ -185,12 +212,19 @@ class MainActivity : ComponentActivity() {
         accountDialog?.dismiss()
         super.onDestroy()
     }
-    private val ink = Color.WHITE
-    private val muted = Color.rgb(163, 163, 168)
-    private val mint = Color.rgb(30, 215, 96)
-    private val base = Color.rgb(18, 18, 18)
-    private val surface = Color.rgb(24, 24, 24)
-    private val raised = Color.rgb(31, 31, 31)
+    private val ink = Color.rgb(237, 246, 255)
+    private val muted = Color.rgb(142, 169, 201)
+    private val mint = Color.rgb(86, 204, 242)
+    private val pink = Color.rgb(124, 232, 224)
+    private val base = Color.rgb(7, 17, 31)
+    private val surface = Color.rgb(14, 28, 48)
+    private val raised = Color.rgb(22, 42, 69)
+    private val borderLine = Color.rgb(33, 59, 94)
+    private val rippleColor by lazy { ColorStateList.valueOf(Color.argb(40, 86, 204, 242)) }
+    private val inkTint by lazy { ColorStateList.valueOf(ink) }
+    private val mintTint by lazy { ColorStateList.valueOf(mint) }
+    private val mutedTint by lazy { ColorStateList.valueOf(muted) }
+    private val pinkTint by lazy { ColorStateList.valueOf(pink) }
     private fun dp(value: Int) = (resources.displayMetrics.density * value).toInt()
     private fun text(value: String, size: Float = 14f, color: Int = ink) = TextView(this).apply {
         text = value; textSize = size; setTextColor(color); includeFontPadding = false
@@ -250,15 +284,28 @@ class MainActivity : ComponentActivity() {
         root.addView(header)
         val content = FrameLayout(this)
         libraryPage = column()
-        val hero = FrameLayout(this).apply { background = rounded(surface, 12); clipToOutline = true }
+        val heroBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(7, 17, 31), Color.rgb(15, 37, 66), Color.rgb(22, 54, 92))
+        ).apply {
+            cornerRadius = dp(16).toFloat()
+            setStroke(dp(1), Color.rgb(36, 68, 107))
+        }
+        val hero = FrameLayout(this).apply { background = heroBg; clipToOutline = true }
         hero.visibility = if (compactScreen()) View.GONE else View.VISIBLE
         heroBanner = hero
         val heroArt = image(R.drawable.miku_art).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        hero.addView(heroArt, FrameLayout.LayoutParams(dp(170), -1, Gravity.END or Gravity.BOTTOM))
+        hero.addView(heroArt, FrameLayout.LayoutParams(dp(190), -1, Gravity.END or Gravity.BOTTOM))
         val heroCopy = column().apply { setPadding(dp(18), 0, dp(145), 0) }
+        heroCopy.addView(text("MIKU MUSIC", 10f, mint).apply { setTypeface(typeface, Typeface.BOLD); letterSpacing = .14f; setPadding(0, 0, 0, dp(6)) })
         heroCopy.addView(text("Nhịp điệu\ncủa riêng bạn.", 23f).apply { setTypeface(typeface, Typeface.BOLD) })
+        val accentBar = row().apply { setPadding(0, dp(10), 0, 0) }
+        accentBar.addView(View(this).apply { background = rounded(mint, 2) }, LinearLayout.LayoutParams(dp(34), dp(3)))
+        accentBar.gap(6)
+        accentBar.addView(View(this).apply { background = rounded(pink, 2) }, LinearLayout.LayoutParams(dp(12), dp(3)))
+        heroCopy.addView(accentBar)
         hero.addView(heroCopy, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
-        libraryPage.addView(hero, inset(height = 134, vertical = 6))
+        libraryPage.addView(hero, inset(height = 142, vertical = 6))
         val searchRow = row().apply { background = rounded(raised, 28); setPadding(dp(16), 0, dp(8), 0) }
         searchRow.addView(image(R.drawable.ic_search).apply { imageTintList = ColorStateList.valueOf(muted) }, LinearLayout.LayoutParams(dp(20), dp(20)))
         search = EditText(this).apply {
@@ -319,7 +366,7 @@ class MainActivity : ComponentActivity() {
         val mini = column().apply { background = rounded(raised, 10); setPadding(dp(8), dp(5), dp(8), dp(5)) }
         miniPlayer = mini
         val miniRow = row().apply { setOnClickListener { showPlayer() }; contentDescription = "Mở trình phát"; isFocusable = true; background = ripple() }
-        miniRow.addView(image(R.drawable.miku_art).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(surface, 4); clipToOutline = true }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        miniRow.addView(image(R.drawable.miku_cover).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(surface, 8); clipToOutline = true }, LinearLayout.LayoutParams(dp(42), dp(42)))
         miniRow.gap(10)
         val now = column()
         title = text("Chưa chọn bài hát", 13f).apply { singleLine(this); setTypeface(typeface, Typeface.BOLD) }
@@ -551,7 +598,7 @@ class MainActivity : ComponentActivity() {
         playlistCards.addView(heading); playlistCards.addView(text("Một không gian cho mỗi tâm trạng.", 12f, muted).apply { setPadding(0, dp(8), 0, dp(20)) })
         if (playlists.isEmpty()) {
             val empty = column().apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(28), dp(16), dp(24)) }
-            empty.addView(image(R.drawable.miku_art), LinearLayout.LayoutParams(dp(160), dp(150)))
+            empty.addView(image(R.drawable.miku_cover).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(surface, 16); clipToOutline = true }, LinearLayout.LayoutParams(dp(152), dp(152)))
             empty.addView(text("Bắt đầu một playlist mới", 18f).apply { setPadding(0, dp(16), 0, dp(8)); gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD) })
             empty.addView(text("Gom những bài hát bạn yêu vào một chỗ.", 12f, muted).apply { gravity = Gravity.CENTER })
             empty.addView(button("Tạo playlist") { if (!busy) editPlaylist() }, inset(width = -2, vertical = 18)); playlistCards.addView(empty)
@@ -583,8 +630,8 @@ class MainActivity : ComponentActivity() {
         val bar = row()
         bar.addView(text("ĐANG PHÁT", 11f, mint).apply { letterSpacing = .15f }, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(iconButton(R.drawable.ic_close, "Đóng trình phát") { dialog.dismiss() }, LinearLayout.LayoutParams(dp(48), dp(48))); body.addView(bar)
-        val artwork = FrameLayout(this).apply { background = rounded(surface, 12); clipToOutline = true }
-        artwork.addView(image(R.drawable.miku_art).apply { scaleType = ImageView.ScaleType.CENTER_CROP }, FrameLayout.LayoutParams(-1, -1))
+        val artwork = FrameLayout(this).apply { background = rounded(surface, 16, borderLine); clipToOutline = true }
+        artwork.addView(image(R.drawable.miku_cover).apply { scaleType = ImageView.ScaleType.CENTER_CROP }, FrameLayout.LayoutParams(-1, -1))
         val artSize = minOf(resources.configuration.screenWidthDp - 48, (resources.configuration.screenHeightDp * .4f).toInt()).coerceAtLeast(160)
         body.addView(artwork, LinearLayout.LayoutParams(dp(artSize), dp(artSize)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(14); bottomMargin = dp(24) })
         val largeTitle = text("Chưa chọn bài hát", 24f).apply { setTypeface(typeface, Typeface.BOLD); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
@@ -611,6 +658,7 @@ class MainActivity : ComponentActivity() {
         scroll.addView(body); dialog.setContentView(scroll)
         expandedPlayer = PlayerViews(largeTitle, largeArtist, largeTime, progress, largePlay, shuffle, repeat)
         playerDialog = dialog
+        lastShuffle = null; lastRepeat = null; lastTimeText = ""; lastProgress = -1
         dialog.setOnDismissListener { expandedPlayer = null; playerDialog = null; dragging = false }
         dialog.show(); dialog.window?.setLayout(-1, -1)
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
@@ -622,23 +670,36 @@ class MainActivity : ComponentActivity() {
         val request = ++generation
         app.io.execute {
             runCatching {
-                val dao = app.db.library(); val songs = dao.tracks(); val lists = dao.playlists()
-                Triple(songs, lists, lists.associate { it.id to dao.playlistTrackIds(it.id) })
-            }.onSuccess { (songs, lists, ids) -> runOnUiThread {
+                val dao = app.db.library()
+                val songs = dao.tracks()
+                var cachedOffline = 0
+                songs.forEach { if (it.computeOffline()) cachedOffline++ }
+                val lists = dao.playlists()
+                val byId = songs.associateBy { it.id }
+                val ids = lists.associate { it.id to dao.playlistTrackIds(it.id) }
+                listOf(songs, lists, ids, byId, cachedOffline)
+            }.onSuccess { payload -> runOnUiThread {
                 if (isDestroyed || request != generation) return@runOnUiThread
-                tracks = songs; playlists = lists; members = ids
-                if (viewKey.startsWith("p:") && lists.none { "p:${it.id}" == viewKey }) viewKey = "all"
+                @Suppress("UNCHECKED_CAST")
+                tracks = payload[0] as List<LibraryDatabase.Track>
+                @Suppress("UNCHECKED_CAST")
+                playlists = payload[1] as List<LibraryDatabase.Playlist>
+                @Suppress("UNCHECKED_CAST")
+                members = payload[2] as Map<String, List<String>>
+                @Suppress("UNCHECKED_CAST")
+                trackMap = payload[3] as Map<String, LibraryDatabase.Track>
+                offlineCount = payload[4] as Int
+                if (viewKey.startsWith("p:") && playlists.none { "p:${it.id}" == viewKey }) viewKey = "all"
                 updatePlaylistCards(); filter()
             } }.onFailure { e -> runOnUiThread { if (!isDestroyed) status.text = "Không đọc được thư viện: ${e.message}" } }
         }
     }
     private fun filter() {
         if (!::adapter.isInitialized) return
-        val map = tracks.associateBy { it.id }
         val source = when {
-            viewKey == "offline" -> tracks.filter { it.offline() }
-            viewKey == "queue" -> controller?.let { p -> (0 until p.mediaItemCount).mapNotNull { map[p.getMediaItemAt(it).mediaId] } } ?: emptyList()
-            viewKey.startsWith("p:") -> members[viewKey.removePrefix("p:")].orEmpty().mapNotNull { map[it] }
+            viewKey == "offline" -> tracks.filter { it.offlineCached }
+            viewKey == "queue" -> controller?.let { p -> (0 until p.mediaItemCount).mapNotNull { trackMap[p.getMediaItemAt(it).mediaId] } } ?: emptyList()
+            viewKey.startsWith("p:") -> members[viewKey.removePrefix("p:")].orEmpty().mapNotNull { trackMap[it] }
             else -> tracks
         }
         val query = search.text.toString().trim().lowercase(Locale.ROOT)
@@ -651,7 +712,7 @@ class MainActivity : ComponentActivity() {
             viewKey.startsWith("p:") -> playlists.firstOrNull { "p:${it.id}" == viewKey }?.name ?: "Playlist"
             else -> "Nhạc của bạn"
         }
-        count.text = "${visible.size} bài hiển thị · ${tracks.count { it.offline() }} bài offline"
+        count.text = "${visible.size} bài hiển thị · $offlineCount bài offline"
         playlistOptions.visibility = if (viewKey.startsWith("p:")) View.VISIBLE else View.GONE
         listOf(allChip to (viewKey == "all"), offlineChip to (viewKey == "offline")).forEach { (chip, selected) ->
             chip.background = ripple(if (selected) mint else surface, 24)
@@ -680,24 +741,35 @@ class MainActivity : ComponentActivity() {
         ?: tracks.firstOrNull { it.id == player.currentMediaItem?.mediaId }?.durationMs ?: 0
     private fun renderPlayer() {
         val player = controller ?: return
-        title.text = player.currentMediaItem?.mediaMetadata?.title ?: "Chưa chọn bài hát"
-        artist.text = if (player.playbackState == Player.STATE_BUFFERING) "Đang lấy nguồn…" else player.currentMediaItem?.mediaMetadata?.artist ?: "Miku Music"
+        val nextTitle = player.currentMediaItem?.mediaMetadata?.title ?: "Chưa chọn bài hát"
+        val nextArtist = if (player.playbackState == Player.STATE_BUFFERING) "Đang lấy nguồn…" else player.currentMediaItem?.mediaMetadata?.artist ?: "Miku Music"
+        if (nextTitle != lastTitle) { title.text = nextTitle; lastTitle = nextTitle }
+        if (nextArtist != lastArtist) { artist.text = nextArtist; lastArtist = nextArtist }
         val length = duration(player); val position = player.currentPosition.coerceAtLeast(0)
         val progress = if (length > 0) (position * 1000 / length).toInt().coerceIn(0, 1000) else 0
-        miniProgress.progress = progress
+        if (progress != lastProgress) { miniProgress.progress = progress; lastProgress = progress }
         val playIcon = if (player.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-        updateIcon(play, playIcon, if (player.isPlaying) "Tạm dừng" else "Phát")
+        val playLabel = if (player.isPlaying) "Tạm dừng" else "Phát"
+        updateIcon(play, playIcon, playLabel)
         expandedPlayer?.let { expanded ->
-            expanded.title.text = title.text; expanded.artist.text = artist.text
-            expanded.time.text = "${formatTime(position)} / ${formatTime(length)}"
-            if (!dragging) expanded.seek.progress = progress
+            if (expanded.title.text != nextTitle) expanded.title.text = nextTitle
+            if (expanded.artist.text != nextArtist) expanded.artist.text = nextArtist
+            val timeText = "${formatTime(position)} / ${formatTime(length)}"
+            if (timeText != lastTimeText) { expanded.time.text = timeText; lastTimeText = timeText }
+            if (!dragging && expanded.seek.progress != progress) expanded.seek.progress = progress
             expanded.seek.isEnabled = length > 0
-            expanded.shuffle.imageTintList = ColorStateList.valueOf(if (player.shuffleModeEnabled) mint else muted)
-            expanded.shuffle.contentDescription = if (player.shuffleModeEnabled) "Trộn: bật" else "Trộn: tắt"
-            expanded.repeat.imageTintList = ColorStateList.valueOf(if (player.repeatMode != Player.REPEAT_MODE_OFF) mint else muted)
-            updateIcon(expanded.play, playIcon, play.contentDescription.toString())
-            updateIcon(expanded.repeat, if (player.repeatMode == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
-                when (player.repeatMode) { Player.REPEAT_MODE_ONE -> "Lặp một bài"; Player.REPEAT_MODE_ALL -> "Lặp tất cả"; else -> "Lặp: tắt" })
+            if (lastShuffle != player.shuffleModeEnabled) {
+                lastShuffle = player.shuffleModeEnabled
+                expanded.shuffle.imageTintList = if (player.shuffleModeEnabled) mintTint else mutedTint
+                expanded.shuffle.contentDescription = if (player.shuffleModeEnabled) "Trộn: bật" else "Trộn: tắt"
+            }
+            if (lastRepeat != player.repeatMode) {
+                lastRepeat = player.repeatMode
+                expanded.repeat.imageTintList = if (player.repeatMode != Player.REPEAT_MODE_OFF) mintTint else mutedTint
+                updateIcon(expanded.repeat, if (player.repeatMode == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
+                    when (player.repeatMode) { Player.REPEAT_MODE_ONE -> "Lặp một bài"; Player.REPEAT_MODE_ALL -> "Lặp tất cả"; else -> "Lặp: tắt" })
+            }
+            updateIcon(expanded.play, playIcon, playLabel)
         }
         adapter.current(player.currentMediaItem?.mediaId)
     }
@@ -766,8 +838,8 @@ class MainActivity : ComponentActivity() {
     private fun trackMenu(track: LibraryDatabase.Track, anchor: View) {
         PopupMenu(this, anchor).apply {
             menu.add(0, 0, 0, "Thêm vào hàng đợi"); menu.add(0, 1, 1, "Thêm vào playlist")
-            if (track.sourceType == "youtube" && !track.offline()) menu.add(0, 2, 2, "Tải offline")
-            if (track.offline()) menu.add(0, 3, 3, "Xóa bản offline")
+            if (track.sourceType == "youtube" && !track.offlineCached) menu.add(0, 2, 2, "Tải offline")
+            if (track.offlineCached) menu.add(0, 3, 3, "Xóa bản offline")
             if (viewKey.startsWith("p:")) { menu.add(0, 4, 4, "Bỏ khỏi playlist"); menu.add(0, 5, 5, "Đưa lên"); menu.add(0, 6, 6, "Đưa xuống") }
             if (track.sourceType == "local") menu.add(0, 7, 7, "Chọn lại tệp")
             menu.add(0, 8, 8, "Xóa bài khỏi thư viện")
@@ -799,7 +871,7 @@ class MainActivity : ComponentActivity() {
 
     private inner class TracksAdapter(val onPlay: (LibraryDatabase.Track) -> Unit, val onMore: (LibraryDatabase.Track, View) -> Unit) : ListAdapter<LibraryDatabase.Track, TracksAdapter.Holder>(object : DiffUtil.ItemCallback<LibraryDatabase.Track>() {
         override fun areItemsTheSame(a: LibraryDatabase.Track, b: LibraryDatabase.Track) = a.id == b.id
-        override fun areContentsTheSame(a: LibraryDatabase.Track, b: LibraryDatabase.Track) = a.title == b.title && a.artist == b.artist && a.filePath == b.filePath && a.durationMs == b.durationMs
+        override fun areContentsTheSame(a: LibraryDatabase.Track, b: LibraryDatabase.Track) = a.title == b.title && a.artist == b.artist && a.filePath == b.filePath && a.durationMs == b.durationMs && a.offlineCached == b.offlineCached
     }) {
         private var currentId: String? = null
         fun current(id: String?) {
@@ -807,9 +879,16 @@ class MainActivity : ComponentActivity() {
             val old = currentList.indexOfFirst { it.id == currentId }; val next = currentList.indexOfFirst { it.id == id }
             currentId = id; if (old >= 0) notifyItemChanged(old); if (next >= 0) notifyItemChanged(next)
         }
-        inner class Holder(val row: LinearLayout, val name: TextView, val detail: TextView, val badge: ImageView, val more: ImageButton) : RecyclerView.ViewHolder(row)
+        inner class Holder(val row: LinearLayout, val bgFill: GradientDrawable, val name: TextView, val detail: TextView, val badge: ImageView, val more: ImageButton) : RecyclerView.ViewHolder(row)
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val row = row().apply { setPadding(dp(10), dp(8), dp(2), dp(8)); layoutParams = RecyclerView.LayoutParams(-1, dp(76)).apply { bottomMargin = dp(4) }; isFocusable = true }
+            val bgFill = rounded(Color.TRANSPARENT, 14)
+            val rowBg = RippleDrawable(rippleColor, bgFill, rounded(Color.WHITE, 14))
+            val row = row().apply {
+                background = rowBg
+                setPadding(dp(10), dp(8), dp(2), dp(8))
+                layoutParams = RecyclerView.LayoutParams(-1, dp(76)).apply { bottomMargin = dp(4) }
+                isFocusable = true
+            }
             row.addView(image(R.drawable.brand_logo).apply { background = rounded(raised, 12); setPadding(dp(8), dp(8), dp(8), dp(8)) }, LinearLayout.LayoutParams(dp(44), dp(44)))
             row.gap(12)
             val labels = column()
@@ -820,17 +899,17 @@ class MainActivity : ComponentActivity() {
             row.addView(badge, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(8); rightMargin = dp(2) })
             val more = iconButton(R.drawable.ic_more, "Tùy chọn bài hát") {}
             row.addView(more, LinearLayout.LayoutParams(dp(48), dp(48)))
-            return Holder(row, name, detail, badge, more)
+            return Holder(row, bgFill, name, detail, badge, more)
         }
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val track = getItem(position); val active = track.id == currentId
             holder.name.text = track.title; holder.name.setTextColor(if (active) mint else ink)
             holder.detail.text = "${track.artist.ifBlank { "Không rõ nghệ sĩ" }} · ${formatTime(track.durationMs)}"
-            val offline = track.offline()
+            val offline = track.offlineCached
             val availability = if (offline) "Có trên máy" else if (track.sourceType == "youtube") "YouTube" else "Thiếu tệp"
             holder.badge.setImageResource(if (offline) R.drawable.ic_offline else if (track.sourceType == "youtube") R.drawable.ic_youtube else R.drawable.ic_warning)
-            holder.badge.imageTintList = ColorStateList.valueOf(if (offline) mint else muted)
-            holder.row.background = ripple(if (active) surface else Color.TRANSPARENT, 14)
+            holder.badge.imageTintList = if (offline) mintTint else if (track.sourceType == "youtube") pinkTint else mutedTint
+            holder.bgFill.setColor(if (active) surface else Color.TRANSPARENT)
             holder.row.contentDescription = "${track.title}, ${track.artist.ifBlank { "Không rõ nghệ sĩ" }}, $availability" + if (active) ", đang phát" else ""
             holder.row.setOnClickListener { onPlay(track) }; holder.row.setOnLongClickListener { onMore(track, holder.more); true }
             holder.more.contentDescription = "Tùy chọn cho ${track.title}"

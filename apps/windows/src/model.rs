@@ -16,10 +16,18 @@ pub struct Track {
     pub media_path: Option<String>,
     #[serde(skip)]
     pub file_path: Option<String>,
+    #[serde(skip)]
+    pub is_offline: bool,
 }
 
 impl Track {
+    /// Cached offline state for zero-I/O UI rendering.
     pub fn available_offline(&self) -> bool {
+        self.is_offline
+    }
+
+    /// Explicitly checks the filesystem for the managed audio file.
+    pub fn check_offline_disk(&self) -> bool {
         self.file_path
             .as_deref()
             .is_some_and(|p| Path::new(p).is_file())

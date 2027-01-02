@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use rodio::{Decoder, Source};
 use std::{
     fs::{self, File},
-    io::{Read, Write},
+    io::{BufReader, Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
@@ -26,15 +26,13 @@ pub fn import_local(paths: &Paths, source: &Path, cancel: &AtomicBool) -> Result
     );
     let original = source.canonicalize()?.to_string_lossy().to_string();
     let db = Store::open(paths)?;
-    if let Some(existing) = db
-        .tracks()?
-        .into_iter()
-        .find(|t| t.source_type == "local" && t.source_uri == original && t.available_offline())
+    if let Some(existing) = db.find_track_by_source("local", &original)?
+        && existing.check_offline_disk()
     {
         return Ok(existing);
     }
-    let decoder =
-        Decoder::try_from(File::open(source)?).context("Tệp không phải âm thanh hỗ trợ")?;
+    let decoder = Decoder::try_from(BufReader::with_capacity(65536, File::open(source)?))
+        .context("Tệp không phải âm thanh hỗ trợ")?;
     let duration = decoder
         .total_duration()
         .map(|d| d.as_millis() as u64)
@@ -64,6 +62,7 @@ pub fn import_local(paths: &Paths, source: &Path, cancel: &AtomicBool) -> Result
         source_uri: original,
         file_path: Some(destination.to_string_lossy().to_string()),
         media_path: None,
+        is_offline: true,
     };
     match db.upsert_track(&track) {
         Ok(id) => track.id = id,
@@ -85,7 +84,10 @@ pub fn relink(paths: &Paths, id: &str, source: &Path, cancel: &AtomicBool) -> Re
         AUDIO_EXTENSIONS.contains(&extension.as_str()),
         "Định dạng không hỗ trợ"
     );
-    drop(Decoder::try_from(File::open(source)?)?);
+    drop(Decoder::try_from(BufReader::with_capacity(
+        65536,
+        File::open(source)?,
+    ))?);
     let mut temporary = tempfile::NamedTempFile::new_in(&paths.media)?;
     crate::io_util::copy(
         &mut File::open(source)?,
@@ -173,7 +175,7 @@ pub fn download(
             );
             output.as_file().sync_all()?;
             drop(
-                Decoder::try_from(output.reopen()?)
+                Decoder::try_from(BufReader::with_capacity(65536, output.reopen()?))
                     .context("Nguồn trả về tệp âm thanh không hợp lệ")?,
             );
             let destination = paths.media.join(format!("{}.m4a", uuid::Uuid::new_v4()));

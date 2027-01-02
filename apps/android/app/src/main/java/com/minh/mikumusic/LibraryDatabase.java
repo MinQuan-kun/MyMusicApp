@@ -18,6 +18,11 @@ public abstract class LibraryDatabase extends RoomDatabase {
         @NonNull public String sourceType = "local";
         @NonNull public String sourceUri = "";
         @Nullable public String filePath;
+        @Ignore public boolean offlineCached;
+        @Ignore public boolean computeOffline() {
+            offlineCached = filePath != null && new java.io.File(filePath).isFile();
+            return offlineCached;
+        }
         @Ignore public boolean offline() { return filePath != null && new java.io.File(filePath).isFile(); }
     }
 

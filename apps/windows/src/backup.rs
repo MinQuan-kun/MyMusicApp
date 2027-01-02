@@ -77,7 +77,7 @@ pub fn export(
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         for t in &mut manifest.tracks {
             ensure!(!cancel.load(Ordering::Relaxed), "Đã hủy thao tác");
-            if include_media && t.available_offline() {
+            if include_media && t.check_offline_disk() {
                 ensure!(valid_id(&t.id), "ID bài hát không hợp lệ");
                 let file = Path::new(t.file_path.as_deref().unwrap());
                 let ext = file
@@ -301,7 +301,7 @@ mod tests {
             db.playlists()?[0].track_ids[0],
             "00000000-0000-4000-8000-000000000002"
         );
-        assert!(db.tracks()?.iter().all(|t| !t.available_offline()));
+        assert!(db.tracks()?.iter().all(|t| !t.check_offline_disk()));
         Ok(())
     }
     #[test]
@@ -326,7 +326,7 @@ mod tests {
         let metadata = root.path().join("metadata.zip");
         export(&a, &metadata, false, &AtomicBool::new(false))?;
         import(&b, &metadata, &AtomicBool::new(false))?;
-        assert!(Store::open(&b)?.tracks()?[0].available_offline());
+        assert!(Store::open(&b)?.tracks()?[0].check_offline_disk());
         Ok(())
     }
     #[test]
@@ -397,7 +397,7 @@ mod tests {
         assert_eq!(import(&pb, &archive, &AtomicBool::new(false))?, 1);
         let other = Store::open(&pb)?;
         assert_eq!(other.tracks()?[0].source_uri, "local:track1");
-        assert!(!other.tracks()?[0].available_offline());
+        assert!(!other.tracks()?[0].check_offline_disk());
         assert_eq!(other.playlists()?[0].track_ids, vec!["track1"]);
         Ok(())
     }

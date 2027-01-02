@@ -44,6 +44,7 @@ enum Command {
     Seek(u64),
     Volume(f32),
     Stop,
+    Prefetch(Track),
     Shutdown,
     OutputError(String),
 }
@@ -73,6 +74,24 @@ impl AudioEngine {
         let (prepare_sender, prepare_receiver) = mpsc::channel::<(u64, Track, Arc<AtomicBool>)>();
         // One resolver/decoder worker: rapid track changes coalesce instead of spawning
         // an unbounded number of threads or helper processes.
+        let (prefetch_sender, prefetch_receiver) = mpsc::channel::<Track>();
+        let prefetch_paths = paths.clone();
+        thread::Builder::new()
+            .name("prefetch".into())
+            .spawn(move || {
+                let never = AtomicBool::new(false);
+                while let Ok(mut track) = prefetch_receiver.recv() {
+                    for newer in prefetch_receiver.try_iter() {
+                        track = newer;
+                    }
+                    if track.source_type == "youtube"
+                        && !track.check_offline_disk()
+                        && youtube::tools_ready(&prefetch_paths)
+                    {
+                        let _ = youtube::resolve(&prefetch_paths, &track.source_uri, &never);
+                    }
+                }
+            })?;
         thread::Builder::new()
             .name("source".into())
             .spawn(move || {
@@ -96,8 +115,14 @@ impl AudioEngine {
             let mut pending_position = 0;
             let mut volume = 0.8;
             let mut active = false;
+            let mut paused_state = true;
             loop {
-                match receiver.recv_timeout(Duration::from_millis(150)) {
+                let poll = if active && !paused_state {
+                    Duration::from_millis(100)
+                } else {
+                    Duration::from_millis(250)
+                };
+                match receiver.recv_timeout(poll) {
                     Ok(Command::Play(track, position)) => {
                         generation += 1;
                         cancel.store(true, Ordering::Relaxed);
@@ -106,6 +131,7 @@ impl AudioEngine {
                             p.stop();
                         }
                         active = false;
+                        paused_state = false;
                         pending_position = position;
                         *shared.lock().unwrap() = Snapshot {
                             track_id: track.id.clone(),
@@ -188,6 +214,7 @@ impl AudioEngine {
                     Ok(Command::Toggle) => {
                         let mut s = shared.lock().unwrap();
                         s.paused = !s.paused;
+                        paused_state = s.paused;
                         if let Some(p) = &player {
                             if s.paused {
                                 p.pause();
@@ -197,6 +224,7 @@ impl AudioEngine {
                         }
                     }
                     Ok(Command::Pause(paused)) => {
+                        paused_state = paused;
                         shared.lock().unwrap().paused = paused;
                         if let Some(p) = &player {
                             if paused {
@@ -229,10 +257,14 @@ impl AudioEngine {
                         }
                         output = None;
                         active = false;
+                        paused_state = true;
                         *shared.lock().unwrap() = Snapshot {
                             paused: true,
                             ..Default::default()
                         };
+                    }
+                    Ok(Command::Prefetch(track)) => {
+                        let _ = prefetch_sender.send(track);
                     }
                     Ok(Command::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                         cancel.store(true, Ordering::Relaxed);
@@ -244,6 +276,7 @@ impl AudioEngine {
                     shared.lock().unwrap().position_ms = p.get_pos().as_millis() as u64;
                     if active && p.empty() {
                         active = false;
+                        paused_state = true;
                         let mut s = shared.lock().unwrap();
                         s.paused = true;
                         let interrupted =
@@ -283,6 +316,9 @@ impl AudioEngine {
     pub fn stop(&self) {
         let _ = self.sender.send(Command::Stop);
     }
+    pub fn prefetch(&self, t: Track) {
+        let _ = self.sender.send(Command::Prefetch(t));
+    }
     pub fn shutdown(&self) {
         let _ = self.sender.send(Command::Shutdown);
     }
@@ -298,19 +334,25 @@ fn prepare(
     cancel: &AtomicBool,
 ) -> Result<AudioSource> {
     ensure!(!cancel.load(Ordering::Relaxed), "Đã hủy");
-    if track.available_offline() {
-        return Ok(Box::new(Decoder::try_from(File::open(
-            track.file_path.as_deref().unwrap(),
-        )?)?));
+    if track.check_offline_disk() {
+        return Ok(Box::new(Decoder::try_from(BufReader::with_capacity(
+            65536,
+            File::open(track.file_path.as_deref().unwrap())?,
+        ))?));
     }
     ensure!(
         track.source_type == "youtube",
         "Không còn tệp nhạc trên máy; hãy nhập lại hoặc khôi phục bản sao lưu kèm nhạc"
     );
     let mut last_error = None;
-    for _ in 0..2 {
+    for attempt in 0..2 {
         ensure!(!cancel.load(Ordering::Relaxed), "Đã hủy");
-        let resolved = youtube::resolve(paths, &track.source_uri, cancel)?;
+        let resolved = if attempt == 0 {
+            youtube::resolve(paths, &track.source_uri, cancel)?
+        } else {
+            youtube::invalidate(&track.source_uri);
+            youtube::resolve_fresh(paths, &track.source_uri, cancel)?
+        };
         let result = (|| -> Result<AudioSource> {
             let client = reqwest::Client::builder()
                 .default_headers(resolved.headers()?)

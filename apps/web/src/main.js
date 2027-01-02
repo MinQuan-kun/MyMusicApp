@@ -169,29 +169,51 @@ function renderRight() {
   if (state.rightOpen && innerWidth <= 720) $('#right-panel button')?.focus();
 }
 
-function updatePlayer() {
+let prevActiveRowId = null;
+let lastPlayIconState = null;
+let lastMuteIconState = null;
+
+function updateProgress() {
   const track = state.current;
   const audio = state.audio;
   const duration = audio.duration || track.duration || 0;
-  expandedPlayer.update({ track, audio, liked: state.likes.has(track.id), shuffle: state.shuffle, repeat: state.repeat });
-  $('#player-art').src = track.art;
-  $('#player-title').textContent = track.title;
-  $('#player-artist').innerHTML = `${esc(track.artist)}${track.local ? '' : '<span class="sample-label"> · Bản mẫu</span>'}`;
-  $('#player-like').classList.toggle('is-liked', state.likes.has(track.id));
-  $('#player-like').setAttribute('aria-pressed', state.likes.has(track.id));
-  $('#player-like').setAttribute('aria-label', state.likes.has(track.id) ? 'Bỏ thích bài đang chọn' : 'Thích bài đang chọn');
-  $('#play-button').innerHTML = icon(audio.playing ? 'pause' : 'play');
-  $('#play-button').setAttribute('aria-label', audio.playing ? 'Tạm dừng' : 'Phát');
   $('#elapsed').textContent = time(audio.currentTime);
   $('#duration').textContent = time(duration);
-  $('#seek').max = duration || 1;
-  $('#seek').value = audio.currentTime;
-  $('#seek').disabled = !track.src || !audio.duration;
-  $('#seek').style.setProperty('--fill', `${duration ? audio.currentTime / duration * 100 : 0}%`);
+  const seek = $('#seek');
+  seek.max = duration || 1;
+  seek.value = audio.currentTime;
+  seek.disabled = !track.src || !audio.duration;
+  seek.style.setProperty('--fill', `${duration ? audio.currentTime / duration * 100 : 0}%`);
+  expandedPlayer.updateProgress(track, audio);
+}
+
+function updatePlayer() {
+  const track = state.current;
+  const audio = state.audio;
+  expandedPlayer.update({ track, audio, liked: state.likes.has(track.id), shuffle: state.shuffle, repeat: state.repeat });
+  const art = $('#player-art');
+  if (art.getAttribute('src') !== track.art) art.src = track.art;
+  $('#player-title').textContent = track.title;
+  $('#player-artist').innerHTML = `${esc(track.artist)}${track.local ? '' : '<span class="sample-label"> · Bản mẫu</span>'}`;
+  const liked = state.likes.has(track.id);
+  const likeBtn = $('#player-like');
+  likeBtn.classList.toggle('is-liked', liked);
+  likeBtn.setAttribute('aria-pressed', liked);
+  likeBtn.setAttribute('aria-label', liked ? 'Bỏ thích bài đang chọn' : 'Thích bài đang chọn');
+  if (lastPlayIconState !== audio.playing) {
+    $('#play-button').innerHTML = icon(audio.playing ? 'pause' : 'play');
+    $('#play-button').setAttribute('aria-label', audio.playing ? 'Tạm dừng' : 'Phát');
+    lastPlayIconState = audio.playing;
+  }
+  updateProgress();
   $('#volume').value = audio.muted ? 0 : audio.volume;
   $('#volume').style.setProperty('--fill', `${audio.muted ? 0 : audio.volume * 100}%`);
-  $('[data-action="mute"]').innerHTML = icon(audio.muted || !audio.volume ? 'muted' : 'volume');
-  $('[data-action="mute"]').setAttribute('aria-label', audio.muted || !audio.volume ? 'Bật âm' : 'Tắt âm');
+  const muted = audio.muted || !audio.volume;
+  if (lastMuteIconState !== muted) {
+    $('[data-action="mute"]').innerHTML = icon(muted ? 'muted' : 'volume');
+    $('[data-action="mute"]').setAttribute('aria-label', muted ? 'Bật âm' : 'Tắt âm');
+    lastMuteIconState = muted;
+  }
   $('[data-action="shuffle"]').classList.toggle('active-control', state.shuffle);
   $('[data-action="shuffle"]').setAttribute('aria-pressed', state.shuffle);
   const repeatButton = $('[data-action="repeat"]');
@@ -200,17 +222,27 @@ function updatePlayer() {
   repeatButton.setAttribute('aria-label', `Lặp lại: ${['tắt', 'hàng đợi', 'một bài'][state.repeat]}`);
   repeatButton.title = repeatButton.getAttribute('aria-label');
   repeatButton.dataset.repeat = state.repeat;
-  document.querySelectorAll('[data-track-row]').forEach((row) => {
-    row.classList.toggle('current-track', row.dataset.trackRow === track.id);
-    row.classList.toggle('is-playing', row.dataset.trackRow === track.id && audio.playing);
-    if (row.dataset.trackRow === track.id && track.local && audio.duration) row.querySelector('.track-duration').textContent = time(audio.duration);
+  if (prevActiveRowId && prevActiveRowId !== track.id) {
+    document.querySelectorAll(`[data-track-row="${CSS.escape(prevActiveRowId)}"]`).forEach((row) => {
+      row.classList.remove('current-track', 'is-playing');
+    });
+  }
+  document.querySelectorAll(`[data-track-row="${CSS.escape(track.id)}"]`).forEach((row) => {
+    row.classList.add('current-track');
+    row.classList.toggle('is-playing', audio.playing);
+    if (track.local && audio.duration) row.querySelector('.track-duration').textContent = time(audio.duration);
   });
+  prevActiveRowId = track.id;
 }
 
 const player = createAudioPlayer({
-  onState(audio) {
+  onState(audio, kind) {
     state.audio = audio;
     if (audio.duration && state.current.local) state.current.duration = audio.duration;
+    if (kind === 'timeupdate') {
+      updateProgress();
+      return;
+    }
     updatePlayer();
     if (audio.error && audio.error !== lastError) toast(audio.error);
     lastError = audio.error;

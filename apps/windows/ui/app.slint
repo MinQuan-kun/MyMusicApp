@@ -30,6 +30,7 @@ export component AppWindow inherits Window {
     in property <int> repeat-mode;
     in property <float> duration: 1;
     in-out property <float> position: 0;
+    in-out property <bool> seeking: false;
     in-out property <string> query;
     in-out property <string> youtube-url;
     in-out property <string> playlist-name;
@@ -44,7 +45,7 @@ export component AppWindow inherits Window {
     private property <string> selected-title;
     changed modal-open => {
         Interaction.modal-open = root.modal-open;
-        if root.modal-open { modal-focus.focus(); } else { search-input.focus(); }
+        if root.modal-open { modal-focus.focus(); } else { shortcut-scope.focus(); }
     }
     callback import-files(); callback add-youtube(); callback tools();
     callback backup(bool); callback restore(); callback cancel-job();
@@ -55,13 +56,51 @@ export component AppWindow inherits Window {
     callback previous(); callback toggle(); callback next(); callback shuffle(); callback repeat();
     callback seek(float); callback volume(float); callback show-queue(); callback quit();
 
+    shortcut-scope := FocusScope {
+        enabled: !root.modal-open;
+        key-pressed(event) => {
+            if event.modifiers.control && (event.text == "f" || event.text == "F" || event.text == "k" || event.text == "K") {
+                search-input.focus();
+                return accept;
+            }
+            if !search-input.has-focus {
+                if event.text == Key.Space {
+                    root.toggle();
+                    return accept;
+                }
+                if event.modifiers.control && event.text == Key.RightArrow {
+                    root.next();
+                    return accept;
+                }
+                if event.modifiers.control && event.text == Key.LeftArrow {
+                    root.previous();
+                    return accept;
+                }
+                if event.text == Key.RightArrow {
+                    root.seek(min(max(1, root.duration), root.position + 5));
+                    return accept;
+                }
+                if event.text == Key.LeftArrow {
+                    root.seek(max(0, root.position - 5));
+                    return accept;
+                }
+            } else if event.text == Key.Escape {
+                if root.query != "" {
+                    root.query = "";
+                    root.search("");
+                }
+                shortcut-scope.focus();
+                return accept;
+            }
+            return reject;
+        }
     VerticalLayout {
         x: 0px; y: 0px; width: root.width; height: root.height;
         padding: 0px; spacing: 0px;
         HorizontalLayout {
             spacing: 0px;
             Rectangle {
-                width: root.collapsed ? 76px : 218px; background: #0e1c28;
+                width: root.collapsed ? 76px : 218px; background: #091526;
                 VerticalLayout {
                     padding: root.collapsed ? 12px : 18px; spacing: 8px;
                     HorizontalLayout {
@@ -80,7 +119,7 @@ export component AppWindow inherits Window {
                     Rectangle { height: 16px; background: transparent; }
                     HorizontalLayout {
                         height: 40px; cross-axis-alignment: center;
-                        if !root.collapsed: Text { text: "PLAYLIST CỦA BẠN"; color: #688c9c; font-size: 10px; vertical-alignment: center; }
+                        if !root.collapsed: Text { text: "PLAYLIST CỦA BẠN"; color: #678ab0; font-size: 10px; vertical-alignment: center; }
                         Action { icon: @image-url("../../../shared/branding/icons/add.svg"); label: "Tạo playlist"; height: 32px; clicked => { root.editing-playlist = false; root.playlist-name = ""; root.playlist-open = true; } }
                     }
                     ListView {
@@ -92,6 +131,7 @@ export component AppWindow inherits Window {
                     }
                     NavItem { caption: "Cài đặt"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/settings.svg"); selected: root.settings-open; clicked => { root.settings-open = true; } }
                 }
+                Rectangle { x: parent.width - 1px; y: 0px; width: 1px; height: parent.height; background: #19304d; }
             }
             VerticalLayout {
                 padding: root.collapsed ? 20px : 28px; spacing: 16px;
@@ -99,13 +139,15 @@ export component AppWindow inherits Window {
                     spacing: 16px; height: 44px; cross-axis-alignment: center;
                     Rectangle {
                         height: 44px; background: Theme.surface; border-radius: 12px;
-                        border-width: search-input.has-focus ? 1px : 0px; border-color: #40786f;
+                        border-width: search-input.has-focus ? 1.5px : 1px;
+                        border-color: search-input.has-focus ? Theme.mint : #1e3757;
+                        animate border-color { duration: 140ms; easing: ease-out; }
                         HorizontalLayout { padding-left: 14px; padding-right: 14px; spacing: 10px; cross-axis-alignment: center;
-                            Image { source: @image-url("../../../shared/branding/icons/search.svg"); colorize: Theme.muted; width: 20px; height: 20px; }
+                            Image { source: @image-url("../../../shared/branding/icons/search.svg"); colorize: search-input.has-focus ? Theme.mint : Theme.muted; width: 20px; height: 20px; }
                             Rectangle {
                                 height: 24px;
-                                Text { visible: root.query == ""; text: "Tìm bài hát hoặc nghệ sĩ…"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                                search-input := TextInput { enabled: !root.modal-open; single-line: true; text <=> root.query; color: Theme.text; font-size: 13px; vertical-alignment: center; selection-background-color: #286b66; selection-foreground-color: Theme.text; edited => { root.search(self.text); root.settings-open = false; } }
+                                Text { visible: root.query == ""; text: "Tìm bài hát hoặc nghệ sĩ… (Ctrl+F)"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                                search-input := TextInput { enabled: !root.modal-open; single-line: true; text <=> root.query; color: Theme.text; font-size: 13px; vertical-alignment: center; selection-background-color: #215987; selection-foreground-color: Theme.text; edited => { root.search(self.text); root.settings-open = false; } }
                             }
                         }
                     }
@@ -114,13 +156,17 @@ export component AppWindow inherits Window {
                 if !root.settings-open: VerticalLayout {
                     spacing: 18px;
                     if root.view-index == 0 && root.query == "": Rectangle {
-                        height: root.height < 710px ? 128px : 174px;
-                        background: @linear-gradient(115deg, #183d48 0%, #173044 55%, #292940 100%);
-                        border-radius: 18px; clip: true;
-                        Image { x: parent.width - self.width; y: -14px; height: parent.height + 44px; width: self.height * 1.25; source: @image-url("../../../shared/branding/miku-art.png"); image-fit: contain; }
-                        VerticalLayout { padding: 22px; spacing: 8px;
-                            Text { text: "miku music"; color: Theme.mint; font-size: 12px; font-weight: 600; }
-                            Text { text: "Nhạc của bạn.\nThế giới của bạn."; color: Theme.text; font-size: root.height < 710px ? 25px : 30px; font-weight: 700; }
+                        height: root.height < 710px ? 136px : 186px;
+                        background: @linear-gradient(115deg, #07111f 0%, #0f2542 58%, #16365c 100%);
+                        border-radius: 18px; border-width: 1px; border-color: #24446b; clip: true;
+                        Image { x: parent.width - self.width; y: -12px; height: parent.height + 32px; width: self.height * 1.25; source: @image-url("../../../shared/branding/miku-art.png"); image-fit: contain; }
+                        VerticalLayout { padding: 24px; spacing: 8px;
+                            Text { text: "miku music"; color: Theme.mint; font-size: 12px; font-weight: 700; }
+                            Text { text: "Nhạc của bạn.\nThế giới của bạn."; color: Theme.text; font-size: root.height < 710px ? 25px : 31px; font-weight: 700; }
+                            HorizontalLayout { spacing: 6px; padding-top: 4px;
+                                Rectangle { width: 42px; height: 3px; border-radius: 2px; background: Theme.mint; }
+                                Rectangle { width: 14px; height: 3px; border-radius: 2px; background: Theme.pink; }
+                            }
                         }
                     }
                     HorizontalLayout {
@@ -136,10 +182,15 @@ export component AppWindow inherits Window {
                         if root.tracks.length > 0: ListView {
                             for row[i] in root.tracks: Rectangle {
                                 height: 68px; border-radius: 12px;
-                                background: row.active ? #16343b : root.selected-id == row.id ? Theme.surface : row-touch.has-hover ? #112430 : transparent;
-                                row-touch := TouchArea { clicked => { root.choose(i); } }
+                                background: row.active ? #122c4a : root.selected-id == row.id ? Theme.surface : row-touch.has-hover ? #10233b : transparent;
+                                animate background { duration: 120ms; easing: ease-out; }
+                                if row.active: Rectangle { x: 0px; y: 14px; width: 3px; height: 40px; border-radius: 2px; background: @linear-gradient(180deg, Theme.mint 0%, Theme.pink 100%); }
+                                row-touch := TouchArea {
+                                    clicked => { root.choose(i); }
+                                    double-clicked => { root.choose(i); root.play(i); }
+                                }
                                 HorizontalLayout { padding: 10px; spacing: 12px; cross-axis-alignment: center;
-                                    Rectangle { width: 44px; height: 44px; border-radius: 10px; background: row.active ? #23534f : #18313f;
+                                    Rectangle { width: 44px; height: 44px; border-radius: 10px; background: row.active ? #1c446e : #132842; clip: true;
                                         Image { source: @image-url("../../../shared/branding/logo.svg"); width: 28px; height: 28px; x: 8px; y: 8px; image-fit: contain; }
                                     }
                                     VerticalLayout { spacing: 4px; alignment: center;
@@ -165,7 +216,7 @@ export component AppWindow inherits Window {
                     VerticalLayout { spacing: 18px;
                         Text { text: "Cài đặt"; font-size: 28px; font-weight: 700; color: Theme.text; }
                         Text { text: "Một thư viện của riêng bạn. Không cần tài khoản."; font-size: 13px; color: Theme.muted; }
-                        Rectangle { background: Theme.surface; border-radius: 16px;
+                        Rectangle { background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: #1e3757;
                             VerticalLayout { padding: 20px; spacing: 12px;
                                 Text { text: "Sao lưu & chuyển máy"; font-size: 17px; font-weight: 600; color: Theme.text; }
                                 Text { text: "Mang danh sách và nhạc của bạn sang thiết bị khác bằng tệp ZIP."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
@@ -176,14 +227,15 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        Rectangle { background: Theme.surface; border-radius: 16px;
+                        Rectangle { background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: #1e3757;
                             VerticalLayout { padding: 20px; spacing: 12px;
                                 Text { text: "Kết nối YouTube"; font-size: 17px; font-weight: 600; color: Theme.text; }
                                 Text { text: root.tools-ready ? "Bộ hỗ trợ đã sẵn sàng. Nhạc lưu trên máy luôn nghe được offline." : "Cài bộ hỗ trợ (~24,5 MiB) khi bạn muốn thêm link YouTube."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
                                 Action { text: root.tools-ready ? "Gỡ bộ hỗ trợ" : "Cài bộ hỗ trợ"; icon: @image-url("../../../shared/branding/icons/youtube.svg"); enabled: !root.busy; clicked => { root.tools(); } }
                             }
                         }
-                        Text { text: "MIKU MUSIC / DÀNH CHO NHỮNG GIAI ĐIỆU BẠN YÊU"; color: Theme.mint; font-size: 10px; }
+                        Text { text: "MIKU MUSIC 0.2.0 / DÀNH CHO NHỮNG GIAI ĐIỆU BẠN YÊU"; color: Theme.mint; font-size: 10px; }
+                        Text { text: "Phím tắt: Space (phát/tạm dừng) · Ctrl+F (tìm) · ←/→ (tua 5s) · Ctrl+←/→ (chuyển bài)."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
                         Text { text: "Đóng cửa sổ để tiếp tục nghe ở khay hệ thống."; color: Theme.muted; font-size: 12px; }
                         Action { text: "Thoát ứng dụng"; icon: @image-url("../../../shared/branding/icons/close.svg"); clicked => { root.quit(); } }
                         Rectangle { height: 16px; background: transparent; }
@@ -197,11 +249,11 @@ export component AppWindow inherits Window {
             }
         }
         Rectangle {
-            height: 110px; background: #10212d;
+            height: 110px; background: #0a1729;
             Rectangle { height: 1px; background: Theme.line; width: parent.width; }
             VerticalLayout { padding-left: 22px; padding-right: 22px; padding-top: 10px; padding-bottom: 10px; spacing: 3px;
                 HorizontalLayout { height: 52px; spacing: 12px; cross-axis-alignment: center;
-                    Rectangle { width: 46px; height: 46px; background: #193b44; border-radius: 12px;
+                    Rectangle { width: 46px; height: 46px; background: #132a47; border-radius: 12px; border-width: 1px; border-color: #24446b; clip: true;
                         Image { source: @image-url("../../../shared/branding/logo.svg"); x: 9px; y: 9px; width: 28px; height: 28px; image-fit: contain; }
                     }
                     VerticalLayout { min-width: 160px; max-width: root.collapsed ? 210px : 290px; spacing: 3px; alignment: center;
@@ -217,14 +269,15 @@ export component AppWindow inherits Window {
                     Rectangle { horizontal-stretch: 1; background: transparent; }
                     Action { icon: @image-url("../../../shared/branding/icons/queue.svg"); label: "Mở hàng đợi"; selected: !root.settings-open && root.view-index == 2; clicked => { root.settings-open = false; root.show-queue(); } }
                     Image { source: @image-url("../../../shared/branding/icons/volume.svg"); colorize: Theme.muted; width: 18px; height: 18px; }
-                    SeekBar { enabled: !root.modal-open; width: 72px; horizontal-stretch: 0; label: "Âm lượng"; maximum: 100; value: 80; changed(v) => { root.volume(v / 100); } }
+                    SeekBar { enabled: !root.modal-open; width: 72px; horizontal-stretch: 0; label: "Âm lượng"; live-change: true; maximum: 100; value: 80; changed(v) => { root.volume(v / 100); } }
                 }
                 HorizontalLayout { spacing: 14px; cross-axis-alignment: center;
-                    SeekBar { enabled: !root.modal-open; maximum: max(1, root.duration); value <=> root.position; changed(v) => { root.seek(v); } }
+                    SeekBar { enabled: !root.modal-open; maximum: max(1, root.duration); value <=> root.position; dragging <=> root.seeking; committed(v) => { root.seek(v); } }
                     Text { text: root.time-label; color: Theme.muted; font-size: 10px; vertical-alignment: center; }
                 }
             }
         }
+    }
     }
     modal-focus := FocusScope {
         enabled: root.modal-open; visible: root.modal-open;

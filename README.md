@@ -2,17 +2,19 @@
 
 Ứng dụng nghe nhạc cá nhân cho **Windows PC** và **điện thoại Android**, ưu tiên thư viện trên thiết bị, phát nền và nghe offline. Hai bản native hoạt động độc lập, không cần Node.js/MongoDB. Release dành cho người dùng gồm APK Android và ZIP Windows portable. Xem [tạo release](docs/RELEASE.md).
 
+**Phiên bản 0.2.0:** đồng bộ nhận diện **Midnight Sky Blue** (`#07111F`), điểm nhấn **Sky Blue `#56CCF2` & Ice Cyan `#7CE8E0`**, nhân vật anime flat-cel pastel nguyên bản, biểu tượng **đĩa vinyl + nốt nhạc + ngôi sao** và bộ 32 icon vector mới cho cả Windows, Android và Web preview.
+
 **Android 0.2:** có màn hình tài khoản Google tùy chọn. Đã đặt Client ID công khai của dự án; chủ ứng dụng cần kiểm tra package/chữ ký và tài khoản thử nghiệm theo [cấu hình Android](docs/ANDROID_GOOGLE.md). Đăng nhập thật cần kiểm chứng trên thiết bị của bạn. File nhạc vẫn lưu cục bộ, chưa có đồng bộ cloud.
 
-**Web preview:** giữ mã nguồn trong `apps/web` để xem thử giao diện nền tối ba cột, banner anime, thư viện, hàng đợi và thanh phát cố định; không đóng gói web vào release. Chạy `cd apps/web`, `npm ci`, `npm run dev`. Xem [hướng dẫn bản web](apps/web/README.md). Bản Flutter và server cũ vẫn được giữ để tham khảo.
+**Web preview:** giữ mã nguồn trong `apps/web` để xem thử giao diện nền tối ba cột, bộ ảnh anime đồng bộ, thư viện, hàng đợi và thanh phát cố định; không đóng gói web vào release. Chạy `cd apps/web`, `npm ci`, `npm run dev`. Xem [hướng dẫn bản web](apps/web/README.md). Mã Flutter và server cũ đã được dọn khỏi thư mục gốc (vẫn có thể tra cứu qua lịch sử Git).
 
 | Android | Windows |
 | --- | --- |
-| Kotlin, Android Views, Room, Media3 | Rust, Slint software renderer, SQLite, Rodio/Symphonia |
+| Kotlin, Android Views, Room, Media3 | Rust, Slint GPU (DX12/Vulkan + fallback software), SQLite, Rodio/Symphonia |
 | Android 7+ (API 24) | Windows 10/11 x64 |
 | NewPipeExtractor tích hợp | yt-dlp + QuickJS-NG cài lần đầu, kiểm tra SHA-256 |
 
-Có nhập tệp nhạc, link một video YouTube, playlist có thứ tự, hàng đợi, trộn/lặp, lưu trạng thái, tải offline và sao lưu ZIP dùng chung. Thư viện hai máy riêng biệt; chuyển qua xuất/nhập. Nguồn YouTube không chính thức cần bảo trì khi phía nguồn thay đổi.
+Có nhập tệp nhạc, link một video YouTube, playlist có thứ tự, hàng đợi, trộn/lặp, lưu trạng thái, cache + prefetch bài YouTube kế tiếp, phím tắt trên Windows (`Space`, `Ctrl+F`, `←/→`, `Ctrl+←/→`), tải offline và sao lưu ZIP dùng chung. Thư viện hai máy riêng biệt; chuyển qua xuất/nhập. Nguồn YouTube không chính thức cần bảo trì khi phía nguồn thay đổi.
 
 ## Build trên Windows
 
@@ -46,7 +48,9 @@ Script Android tự tạo khóa ký cá nhân trong `.tools/signing` nếu khôn
 cargo fmt --manifest-path apps/windows/Cargo.toml --check
 cd apps/android
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug
+cd ..\web
+node --test src/auth.test.js
+npm run build
 ```
 
 Xem [hướng dẫn sử dụng](docs/USER_GUIDE.vi.md), [định dạng sao lưu](docs/BACKUP_FORMAT.md), [phụ thuộc và giấy phép](docs/THIRD_PARTY.md), và [kết quả kiểm chứng](docs/VALIDATION.md). Chỉ số RAM/độ mượt trên điện thoại cần đo trên thiết bị thật; build thành công không thay thế kiểm thử phát nền thực tế.
-

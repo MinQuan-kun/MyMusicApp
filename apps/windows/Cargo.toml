@@ -1,6 +1,6 @@
 [package]
 name = "miku-music"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A small, offline-first personal music player"
@@ -17,7 +17,7 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu", "renderer-software", "compat-1-2"] }
 stream-download = { version = "0.25.2", default-features = false, features = ["reqwest", "temp-storage"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }

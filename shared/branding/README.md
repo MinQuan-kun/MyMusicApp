@@ -1,32 +1,32 @@
-# Miku Music — bộ nhận diện
+# Miku Music — bộ nhận diện Midnight Sky Blue
 
-Logo tai nghe tối giản và bộ icon được vẽ riêng cho dự án. Ảnh anime do người dùng cung cấp được cắt và tối ưu cho cả Windows và Android. Tài nguyên được đóng gói trong ứng dụng để hiển thị offline.
+Biểu tượng **đĩa vinyl + nốt nhạc + ngôi sao 4 cánh**, bộ 32 icon vector sắc nét và hình minh họa anime flat-cel pastel nguyên bản hòa nền **Midnight Sky Blue (`#07111F`)** dùng đồng bộ cho **Windows**, **Android** và **Web preview**. Mọi tài nguyên được đóng gói cục bộ để hiển thị offline.
 
 ## Màu và cách sử dụng
 
 | Vai trò | Màu |
 | --- | --- |
-| Nền chính | `#0B1420` |
-| Bề mặt | `#142532` |
-| Màu nhận diện / thao tác chính | `#52E0CE` |
-| Điểm nhấn | `#F26BAA` |
-| Chữ chính / nét icon | `#EAF7F7` |
+| Nền chính | `#07111F` |
+| Bề mặt | `#0E1C30` |
+| Bề mặt nổi | `#162A45` |
+| Viền tinh tế | `#213B5E` |
+| Màu chính (Sky Blue) | `#56CCF2` |
+| Điểm nhấn (Ice Cyan) | `#7CE8E0` |
+| Chữ chính / nét icon | `#EDF6FF` |
+| Chữ phụ | `#8EA9C9` |
 
-- `logo.svg`: logo tai nghe trên nền trong suốt; dùng từ 24 px trở lên.
-- `logo-white.svg`: bản trắng đơn sắc để dùng trên nền tối hoặc có màu.
-- `wordmark.svg`: logo và tên “miku MUSIC”; giao diện ứng dụng có thể ghép logo với chữ native để giữ chữ sắc nét theo DPI.
-- `miku-art.png` chứa ảnh chân dung 540 × 432 với cạnh trái và đáy mờ dần để ghép vào banner tối. Giữ nguyên tỉ lệ và đặt bên phải nội dung.
-- `source/miku-portrait.png` lưu bản cắt gốc từ ảnh người dùng cung cấp. Vùng cắt của ảnh 1000 × 1000 là `(100, 0, 938, 670)`, loại phần chữ và logo ở dưới. Tệp nguồn chỉ dùng để tạo lại tài nguyên.
-- `icons/*.svg` gồm 32 icon trong hệ tọa độ 24 × 24. Các nút phát, dừng và chuyển bài dùng hình đặc để rõ ở kích thước nhỏ. Icon có thể đổi màu bằng tint. Mỗi nút vẫn cần tên trợ năng native.
-- `app-icon.svg`, `app.ico`: icon ứng dụng Windows. ICO có các kích thước 16, 24, 32, 48, 64, 128 và 256 px.
-- `tray.rgba`: 32 × 32 × 4 byte RGBA, không có header; `tray.png` là bản PNG trong suốt tương ứng.
+- `logo.svg`: biểu tượng đĩa vinyl + nốt nhạc đôi + ngôi sao băng trên nền trong suốt; dùng từ 24 px trở lên.
+- `logo-white.svg`: bản đơn sắc trắng cho thông báo và icon hệ thống.
+- `wordmark.svg`: logo và tên “miku MUSIC”.
+- `miku-art.png` / Android `res/drawable-nodpi/miku_art.webp`: chân dung anime flat-cel pastel 640 × 480 hòa mượt vào nền xanh đêm `#07111F`.
+- Android `res/drawable-nodpi/miku_cover.webp` & Web `apps/web/public/art/miku.webp`: ảnh bìa vuông cắt sát nhân vật.
+- `apps/web/public/art/hero.webp`: banner 1280 × 720 Midnight Sky Blue.
+- `icons/*.svg`: 32 icon 24 × 24 sắc nét dùng chung cả 3 bản.
+- `app-icon.svg`, `app.ico`: icon ứng dụng Windows (16, 24, 32, 48, 64, 128, 256 px) và Web favicon/PWA (`app-192.png`, `app-512.png`).
+- `tray.rgba` / `tray.png`: icon khay hệ thống Windows 32 × 32 RGBA.
 - `brand-preview.svg` và `brand-preview.png`: bảng xem trước, **không đóng gói vào ứng dụng**.
 
-Android dùng VectorDrawable cho logo và icon trong `res/drawable`, ảnh chân dung WebP trong `res/drawable-nodpi/miku_art.webp`, adaptive launcher icon trên API 26+, monochrome launcher icon trên API 33+ và PNG launcher dự phòng cho Android 7. Icon thông báo `ic_music_notification` là hình trắng đơn sắc, không dùng hình nền icon ứng dụng.
-
 ## Tạo lại tài nguyên
-
-Nguồn hình học và bảng màu nằm trong `scripts/generate-branding.py`. Chạy tại thư mục gốc dự án trên Windows:
 
 ```powershell
 py -3.11 -m pip install Pillow
@@ -34,8 +34,4 @@ npm install --prefix .tools/branding --no-fund --no-audit @resvg/resvg-js
 py -3.11 scripts/generate-branding.py
 ```
 
-Pillow và resvg chỉ phục vụ sinh ICO/PNG khi phát triển; không được nhúng vào EXE/APK. SVG và VectorDrawable của logo và icon được sinh từ cùng một tập đường vector. PNG và WebP chân dung được tạo từ cùng bản cắt nguồn, giữ nguyên nét mặt và chỉ thay đổi độ trong suốt ở các cạnh. Không cần khóa API hoặc dịch vụ tạo ảnh.
-
-## Nguồn và ghi nhận
-
-Logo tai nghe và icon chức năng là các nét vector được dựng riêng trong mã nguồn dự án. Ảnh chân dung Hatsune Miku do người dùng cung cấp, nguồn xuất bản ban đầu chưa được xác minh. Nhân vật Hatsune Miku thuộc Crypton Future Media. Miku Music là tên ứng dụng cá nhân của dự án.
+Ảnh nguồn gốc đặt tại `shared/branding/source/` (`miku-hero.jpg` cùng 6 bìa mix nền đêm: `city.jpg`, `bloom.jpg`, `mountains.jpg`, `ocean.jpg`, `sunset.jpg`, `sky.jpg`). Tất cả là tranh minh họa nguyên bản tạo riêng cho dự án Miku Music.

@@ -11,9 +11,10 @@ slint::include_modules!();
 use anyhow::{Result, ensure};
 use audio::AudioEngine;
 use model::{PlaybackState, Playlist, Track};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{
     cell::RefCell,
+    collections::HashMap,
     rc::Rc,
     sync::{
         Arc, Mutex,
@@ -25,37 +26,119 @@ use std::{
 };
 use store::{Paths, Store};
 
+fn row_eq(a: &TrackRow, b: &TrackRow) -> bool {
+    a.id == b.id
+        && a.title == b.title
+        && a.artist == b.artist
+        && a.detail == b.detail
+        && a.offline == b.offline
+        && a.active == b.active
+}
+
+fn sync_string_model(model: &Rc<VecModel<SharedString>>, next: &[SharedString]) {
+    let cur_len = model.row_count();
+    let shared = cur_len.min(next.len());
+    for (i, item) in next.iter().enumerate().take(shared) {
+        if model.row_data(i).as_ref() != Some(item) {
+            model.set_row_data(i, item.clone());
+        }
+    }
+    if next.len() > cur_len {
+        for item in &next[cur_len..] {
+            model.push(item.clone());
+        }
+    } else if cur_len > next.len() {
+        for _ in next.len()..cur_len {
+            model.remove(model.row_count() - 1);
+        }
+    }
+}
+
+fn sync_track_model(model: &Rc<VecModel<TrackRow>>, next: &[TrackRow]) {
+    let cur_len = model.row_count();
+    let shared = cur_len.min(next.len());
+    for (i, item) in next.iter().enumerate().take(shared) {
+        let changed = match model.row_data(i) {
+            Some(ref old) => !row_eq(old, item),
+            None => true,
+        };
+        if changed {
+            model.set_row_data(i, item.clone());
+        }
+    }
+    if next.len() > cur_len {
+        for item in &next[cur_len..] {
+            model.push(item.clone());
+        }
+    } else if cur_len > next.len() {
+        for _ in next.len()..cur_len {
+            model.remove(model.row_count() - 1);
+        }
+    }
+}
+
 struct State {
     paths: Paths,
     db: Store,
     tracks: Vec<Track>,
+    track_index: HashMap<String, usize>,
     playlists: Vec<Playlist>,
     visible: Vec<Track>,
+    tracks_model: Rc<VecModel<TrackRow>>,
+    view_names_model: Rc<VecModel<SharedString>>,
+    playlist_names_model: Rc<VecModel<SharedString>>,
     view: usize,
     selected: String,
     query: String,
     playback: PlaybackState,
+    dirty_playback: bool,
+    last_saved_pos_ms: u64,
+    active_track_id: String,
 }
+
 impl State {
-    fn new(paths: Paths) -> Result<Self> {
+    fn new(paths: Paths, ui: &AppWindow) -> Result<Self> {
         let db = Store::open(&paths)?;
         let playback = db.playback();
+        let last_saved_pos_ms = playback.position_ms;
+        let tracks_model = Rc::new(VecModel::<TrackRow>::default());
+        let view_names_model = Rc::new(VecModel::<SharedString>::default());
+        let playlist_names_model = Rc::new(VecModel::<SharedString>::default());
+        ui.set_tracks(ModelRc::from(tracks_model.clone()));
+        ui.set_view_names(ModelRc::from(view_names_model.clone()));
+        ui.set_playlist_names(ModelRc::from(playlist_names_model.clone()));
         Ok(Self {
             paths,
             db,
             playback,
             tracks: vec![],
+            track_index: HashMap::new(),
             playlists: vec![],
             visible: vec![],
+            tracks_model,
+            view_names_model,
+            playlist_names_model,
             view: 0,
             selected: String::new(),
             query: String::new(),
+            dirty_playback: false,
+            last_saved_pos_ms,
+            active_track_id: String::new(),
         })
+    }
+    fn track_by_id(&self, id: &str) -> Option<&Track> {
+        self.track_index.get(id).and_then(|&i| self.tracks.get(i))
     }
     fn refresh(&mut self, ui: &AppWindow) -> Result<()> {
         let old_playlist = self.current_playlist().map(|p| p.id.clone());
         let current_id = self.playback.queue.get(self.playback.index).cloned();
         self.tracks = self.db.tracks()?;
+        self.track_index = self
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.id.clone(), i))
+            .collect();
         self.playlists = self.db.playlists()?;
         if let Some(id) = old_playlist {
             self.view = self
@@ -65,9 +148,13 @@ impl State {
                 .map(|i| i + 3)
                 .unwrap_or(0);
         }
+        let prev_len = self.playback.queue.len();
         self.playback
             .queue
-            .retain(|id| self.tracks.iter().any(|t| &t.id == id));
+            .retain(|id| self.track_index.contains_key(id));
+        if self.playback.queue.len() != prev_len {
+            self.dirty_playback = true;
+        }
         self.playback.index = self
             .playback
             .index
@@ -77,10 +164,30 @@ impl State {
                 self.playback.index = index;
             } else {
                 self.playback.position_ms = 0;
+                self.dirty_playback = true;
             }
         }
         self.paint(ui);
         Ok(())
+    }
+    fn paint_active_only(&mut self, ui: &AppWindow, new_active_id: &str) {
+        if self.active_track_id == new_active_id {
+            return;
+        }
+        let old_id = std::mem::replace(&mut self.active_track_id, new_active_id.to_string());
+        for i in 0..self.tracks_model.row_count() {
+            if let Some(mut row) = self.tracks_model.row_data(i) {
+                let row_id = row.id.as_str();
+                if row_id == old_id.as_str() && row.active {
+                    row.active = false;
+                    self.tracks_model.set_row_data(i, row);
+                } else if row_id == new_active_id && !row.active {
+                    row.active = true;
+                    self.tracks_model.set_row_data(i, row);
+                }
+            }
+        }
+        ui.set_tools_ready(youtube::tools_ready(&self.paths));
     }
     fn paint(&mut self, ui: &AppWindow) {
         self.view = self.view.min(self.playlists.len() + 2);
@@ -89,18 +196,18 @@ impl State {
             .map(Into::into)
             .chain(self.playlists.iter().map(|p| p.name.clone().into()))
             .collect();
-        ui.set_view_names(ModelRc::new(VecModel::from(names)));
-        ui.set_playlist_names(ModelRc::new(VecModel::from(
-            self.playlists
-                .iter()
-                .map(|p| p.name.clone().into())
-                .collect::<Vec<SharedString>>(),
-        )));
+        sync_string_model(&self.view_names_model, &names);
+        let playlist_names: Vec<SharedString> = self
+            .playlists
+            .iter()
+            .map(|p| p.name.clone().into())
+            .collect();
+        sync_string_model(&self.playlist_names_model, &playlist_names);
         if ui.get_target_playlist() as usize >= self.playlists.len() {
             ui.set_target_playlist(0);
         }
         ui.set_view_index(self.view as i32);
-        let all = match self.view {
+        let all: Vec<Track> = match self.view {
             0 => self.tracks.clone(),
             1 => self
                 .tracks
@@ -112,14 +219,14 @@ impl State {
                 .playback
                 .queue
                 .iter()
-                .filter_map(|id| self.tracks.iter().find(|t| &t.id == id).cloned())
+                .filter_map(|id| self.track_by_id(id).cloned())
                 .collect(),
             _ => self
                 .current_playlist()
                 .map(|p| {
                     p.track_ids
                         .iter()
-                        .filter_map(|id| self.tracks.iter().find(|t| &t.id == id).cloned())
+                        .filter_map(|id| self.track_by_id(id).cloned())
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -134,30 +241,34 @@ impl State {
             })
             .collect();
         let current = self.playback.queue.get(self.playback.index);
+        self.active_track_id = current.cloned().unwrap_or_default();
         let rows = self
             .visible
             .iter()
-            .map(|t| TrackRow {
-                id: t.id.clone().into(),
-                title: t.title.clone().into(),
-                artist: t.artist.clone().into(),
-                offline: t.available_offline(),
-                active: current == Some(&t.id),
-                detail: format!(
-                    "{} · {}",
-                    format_time(t.duration_ms),
-                    if t.available_offline() {
-                        "Offline"
-                    } else if t.source_type == "youtube" {
-                        "YouTube"
-                    } else {
-                        "Thiếu tệp"
-                    }
-                )
-                .into(),
+            .map(|t| {
+                let offline = t.available_offline();
+                TrackRow {
+                    id: t.id.clone().into(),
+                    title: t.title.clone().into(),
+                    artist: t.artist.clone().into(),
+                    offline,
+                    active: current == Some(&t.id),
+                    detail: format!(
+                        "{} · {}",
+                        format_time(t.duration_ms),
+                        if offline {
+                            "Offline"
+                        } else if t.source_type == "youtube" {
+                            "YouTube"
+                        } else {
+                            "Thiếu tệp"
+                        }
+                    )
+                    .into(),
+                }
             })
             .collect::<Vec<_>>();
-        ui.set_tracks(ModelRc::new(VecModel::from(rows)));
+        sync_track_model(&self.tracks_model, &rows);
         ui.set_heading(match self.view {
             0 => "Nhạc của bạn".into(),
             1 => "Sẵn sàng offline".into(),
@@ -199,19 +310,43 @@ impl State {
         ui.set_can_relink(track.is_some_and(|t| t.source_type == "local"));
     }
     fn selected_track(&self) -> Option<&Track> {
-        self.tracks.iter().find(|t| t.id == self.selected)
+        self.track_by_id(&self.selected)
     }
     fn current_playlist(&self) -> Option<&Playlist> {
         self.view.checked_sub(3).and_then(|i| self.playlists.get(i))
     }
-    fn play_current(&self, engine: &AudioEngine) {
+    fn play_current(&mut self, engine: &AudioEngine) {
         if let Some(track) = self
             .playback
             .queue
             .get(self.playback.index)
-            .and_then(|id| self.tracks.iter().find(|t| &t.id == id))
+            .and_then(|id| self.track_by_id(id))
+            .cloned()
         {
-            engine.play(track.clone(), self.playback.position_ms);
+            self.dirty_playback = true;
+            engine.play(track, self.playback.position_ms);
+            self.prefetch_next(engine);
+        }
+    }
+    fn prefetch_next(&self, engine: &AudioEngine) {
+        if self.playback.queue.len() <= 1 || self.playback.shuffle {
+            return;
+        }
+        let next_idx = self.playback.index + 1;
+        let resolved_idx = if next_idx < self.playback.queue.len() {
+            Some(next_idx)
+        } else if self.playback.repeat == 1 {
+            Some(0)
+        } else {
+            None
+        };
+        if let Some(track) = resolved_idx
+            .and_then(|i| self.playback.queue.get(i))
+            .and_then(|id| self.track_by_id(id))
+            && track.source_type == "youtube"
+            && !track.available_offline()
+        {
+            engine.prefetch(track.clone());
         }
     }
     fn advance(&mut self, engine: &AudioEngine, back: bool, ended: bool) {
@@ -219,12 +354,22 @@ impl State {
             self.play_current(engine);
         }
     }
-    fn persist(&mut self, engine: &AudioEngine) -> Result<()> {
+    fn persist(&mut self, engine: &AudioEngine, force: bool) -> Result<()> {
         let snap = engine.snapshot();
         if self.playback.queue.get(self.playback.index) == Some(&snap.track_id) {
-            self.playback.position_ms = if snap.finished { 0 } else { snap.position_ms };
+            let next_pos = if snap.finished { 0 } else { snap.position_ms };
+            if next_pos.abs_diff(self.last_saved_pos_ms) >= 2000 {
+                self.dirty_playback = true;
+            }
+            self.playback.position_ms = next_pos;
         }
-        self.db.save_playback(&self.playback)
+        if !force && !self.dirty_playback {
+            return Ok(());
+        }
+        self.db.save_playback(&self.playback)?;
+        self.dirty_playback = false;
+        self.last_saved_pos_ms = self.playback.position_ms;
+        Ok(())
     }
 }
 
@@ -287,24 +432,37 @@ fn confirm(message: &str) -> bool {
         .show()
         == rfd::MessageDialogResult::Yes
 }
-fn toggle(state: &State, engine: &AudioEngine) {
+fn toggle(state: &mut State, engine: &AudioEngine) {
     let snapshot = engine.snapshot();
     if snapshot.track_id.is_empty() {
         state.play_current(engine);
     } else if snapshot.finished || snapshot.failed {
-        if let Some(track) = state.tracks.iter().find(|t| t.id == snapshot.track_id) {
+        if let Some(track) = state.track_by_id(&snapshot.track_id).cloned() {
             engine.play(
-                track.clone(),
+                track,
                 if snapshot.finished {
                     0
                 } else {
                     snapshot.position_ms
                 },
             );
+            state.prefetch_next(engine);
         }
     } else {
         engine.toggle();
     }
+}
+
+#[derive(Default)]
+struct RenderCache {
+    track_id: String,
+    title: String,
+    artist: String,
+    duration_ms: u64,
+    position_ms: u64,
+    time_label: String,
+    playing: bool,
+    loading: bool,
 }
 
 fn main() {
@@ -344,7 +502,7 @@ fn run() -> Result<()> {
         }
     }
     let ui = AppWindow::new()?;
-    let state = Rc::new(RefCell::new(State::new(paths.clone())?));
+    let state = Rc::new(RefCell::new(State::new(paths.clone(), &ui)?));
     state.borrow_mut().refresh(&ui)?;
     let (audio_tx, audio_rx) = mpsc::channel();
     let engine = AudioEngine::start(paths.clone(), audio_tx)?;
@@ -370,17 +528,22 @@ fn run() -> Result<()> {
     bind!(on_play,|win,s,_j,a;index| {
         let mut s=s.borrow_mut();if index<0 || index as usize>=s.visible.len() {return;}
         s.playback.queue=s.visible.iter().map(|t|t.id.clone()).collect();s.playback.index=index as usize;s.playback.position_ms=0;
-        s.play_current(a);s.paint(&win);report(&win,s.persist(a));
+        s.play_current(a);s.paint(&win);report(&win,s.persist(a, true));
     });
-    bind!(on_toggle,|_win,s,_j,a;| {toggle(&s.borrow(),a);});
+    bind!(on_toggle,|_win,s,_j,a;| {toggle(&mut s.borrow_mut(),a);});
     bind!(on_next,|win,s,_j,a;| {let mut s=s.borrow_mut();s.advance(a,false,false);s.paint(&win);});
     bind!(on_previous,|win,s,_j,a;| {
         if a.snapshot().position_ms>3000 {a.seek(0);}else{let mut s=s.borrow_mut();s.advance(a,true,false);s.paint(&win);}
     });
-    bind!(on_seek,|_win,_s,_j,a;seconds| {a.seek((seconds.max(0.0)*1000.0) as u64);});
+    bind!(on_seek,|win,s,_j,a;seconds| {
+        let ms = (seconds.max(0.0)*1000.0) as u64;
+        a.seek(ms);
+        win.set_position(seconds.max(0.0));
+        s.borrow_mut().dirty_playback = true;
+    });
     bind!(on_volume,|_win,_s,_j,a;value| {a.volume(value);});
-    bind!(on_shuffle,|win,s,_j,a;| {let mut s=s.borrow_mut();s.playback.shuffle = !s.playback.shuffle;s.paint(&win);report(&win,s.persist(a));});
-    bind!(on_repeat,|win,s,_j,a;| {let mut s=s.borrow_mut();s.playback.repeat=(s.playback.repeat+1)%3;s.paint(&win);report(&win,s.persist(a));});
+    bind!(on_shuffle,|win,s,_j,a;| {let mut s=s.borrow_mut();s.playback.shuffle = !s.playback.shuffle;s.dirty_playback = true;s.paint(&win);report(&win,s.persist(a, true));});
+    bind!(on_repeat,|win,s,_j,a;| {let mut s=s.borrow_mut();s.playback.repeat=(s.playback.repeat+1)%3;s.dirty_playback = true;s.paint(&win);report(&win,s.persist(a, true));});
     bind!(on_cancel_job,|win,_s,j,_a;| {j.cancel();win.set_status("Đang hủy thao tác…".into());});
 
     bind!(on_import_files,|win,s,j,_a;| {
@@ -490,7 +653,7 @@ fn run() -> Result<()> {
         if win.get_busy(){return;}
         let mut s=s.borrow_mut();if let Some(mut p)=s.current_playlist().cloned() && let Some(i)=p.track_ids.iter().position(|id|id==&s.selected){let target=i as i32+direction;if target>=0 && (target as usize)<p.track_ids.len(){p.track_ids.swap(i,target as usize);let result=s.db.save_playlist(&p).and_then(|_|s.refresh(&win));report(&win,result);}}
     });
-    bind!(on_quit,|win,s,j,a;| {j.cancel();report(&win,s.borrow_mut().persist(a));a.shutdown();let _=slint::quit_event_loop();});
+    bind!(on_quit,|win,s,j,a;| {j.cancel();report(&win,s.borrow_mut().persist(a, true));a.shutdown();let _=slint::quit_event_loop();});
 
     let (native_tx, native_rx) = mpsc::channel();
     let mut media = match native::MediaControls::new(native_tx) {
@@ -537,10 +700,10 @@ fn run() -> Result<()> {
     let timer = slint::Timer::default();
     let mut last_saved = Instant::now();
     let started = Instant::now();
-    let mut last_track = String::new();
+    let mut cache = RenderCache::default();
     timer.start(
         slint::TimerMode::Repeated,
-        Duration::from_millis(250),
+        Duration::from_millis(120),
         move || {
             let Some(ui) = weak.upgrade() else {
                 return;
@@ -577,7 +740,7 @@ fn run() -> Result<()> {
                     native::Action::Play => {
                         let snapshot = tick_audio.snapshot();
                         if snapshot.track_id.is_empty() || snapshot.finished || snapshot.failed {
-                            toggle(&tick_state.borrow(), &tick_audio);
+                            toggle(&mut tick_state.borrow_mut(), &tick_audio);
                         } else {
                             tick_audio.pause(false);
                         }
@@ -596,55 +759,92 @@ fn run() -> Result<()> {
                 if event.id == *show.id() {
                     let _ = ui.show();
                 } else if event.id == *pause.id() {
-                    toggle(&tick_state.borrow(), &tick_audio);
+                    toggle(&mut tick_state.borrow_mut(), &tick_audio);
                 } else if event.id == *next.id() {
                     tick_state.borrow_mut().advance(&tick_audio, false, false);
                 } else if event.id == *quit.id() {
                     tick_jobs.cancel();
-                    let _ = tick_state.borrow_mut().persist(&tick_audio);
+                    let _ = tick_state.borrow_mut().persist(&tick_audio, true);
                     tick_audio.shutdown();
                     let _ = slint::quit_event_loop();
                 }
             }
             let snapshot = tick_audio.snapshot();
-            if !snapshot.track_id.is_empty() {
-                ui.set_now_title(snapshot.title.clone().into());
-                ui.set_now_artist(snapshot.artist.clone().into());
-                ui.set_duration(snapshot.duration_ms as f32 / 1000.0);
-                ui.set_position(snapshot.position_ms as f32 / 1000.0);
-                ui.set_time_label(
-                    format!(
-                        "{} / {}",
-                        format_time(snapshot.position_ms),
-                        format_time(snapshot.duration_ms)
+            let (title, artist, duration_ms, position_ms, track_id) =
+                if !snapshot.track_id.is_empty() {
+                    (
+                        snapshot.title.clone(),
+                        snapshot.artist.clone(),
+                        snapshot.duration_ms,
+                        snapshot.position_ms,
+                        snapshot.track_id.clone(),
                     )
-                    .into(),
-                );
-            } else {
-                let s = tick_state.borrow();
-                if let Some(t) = s
-                    .playback
-                    .queue
-                    .get(s.playback.index)
-                    .and_then(|id| s.tracks.iter().find(|t| &t.id == id))
-                {
-                    ui.set_now_title(t.title.clone().into());
-                    ui.set_now_artist(t.artist.clone().into());
-                    ui.set_duration(t.duration_ms as f32 / 1000.0);
-                    ui.set_position(s.playback.position_ms as f32 / 1000.0);
+                } else {
+                    let s = tick_state.borrow();
+                    if let Some(t) = s
+                        .playback
+                        .queue
+                        .get(s.playback.index)
+                        .and_then(|id| s.track_by_id(id))
+                    {
+                        (
+                            t.title.clone(),
+                            t.artist.clone(),
+                            t.duration_ms,
+                            s.playback.position_ms,
+                            String::new(),
+                        )
+                    } else {
+                        (String::new(), String::new(), 0, 0, String::new())
+                    }
+                };
+            if !title.is_empty() {
+                if cache.title != title {
+                    ui.set_now_title(title.clone().into());
+                    cache.title = title;
+                }
+                if cache.artist != artist {
+                    ui.set_now_artist(artist.clone().into());
+                    cache.artist = artist;
+                }
+                if cache.duration_ms != duration_ms {
+                    ui.set_duration((duration_ms as f32 / 1000.0).max(1.0));
+                    cache.duration_ms = duration_ms;
+                }
+                if !ui.get_seeking() && cache.position_ms != position_ms {
+                    ui.set_position(position_ms as f32 / 1000.0);
+                    cache.position_ms = position_ms;
+                }
+                if !snapshot.track_id.is_empty() {
+                    let label = format!(
+                        "{} / {}",
+                        format_time(position_ms),
+                        format_time(duration_ms)
+                    );
+                    if cache.time_label != label {
+                        ui.set_time_label(label.clone().into());
+                        cache.time_label = label;
+                    }
                 }
             }
-            ui.set_playing(!snapshot.paused);
-            ui.set_loading(snapshot.loading);
-            if snapshot.track_id != last_track {
-                last_track = snapshot.track_id.clone();
-                tick_state.borrow_mut().paint(&ui);
+            let playing = !snapshot.paused;
+            if cache.playing != playing {
+                ui.set_playing(playing);
+                cache.playing = playing;
+            }
+            if cache.loading != snapshot.loading {
+                ui.set_loading(snapshot.loading);
+                cache.loading = snapshot.loading;
+            }
+            if track_id != cache.track_id {
+                cache.track_id = track_id.clone();
+                tick_state.borrow_mut().paint_active_only(&ui, &track_id);
             }
             if let Some(media) = &mut media {
                 media.update(&snapshot);
             }
             if last_saved.elapsed() >= Duration::from_secs(10) {
-                report(&ui, tick_state.borrow_mut().persist(&tick_audio));
+                report(&ui, tick_state.borrow_mut().persist(&tick_audio, false));
                 last_saved = Instant::now();
             }
             if smoke && started.elapsed() > Duration::from_secs(2) {
@@ -656,7 +856,7 @@ fn run() -> Result<()> {
     ui.show()?;
     slint::run_event_loop_until_quit()?;
     jobs.cancel();
-    let _ = state.borrow_mut().persist(&engine);
+    let _ = state.borrow_mut().persist(&engine, true);
     engine.shutdown();
     drop(tray);
     Ok(())

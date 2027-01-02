@@ -13,11 +13,14 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     os::windows::io::AsRawHandle,
     os::windows::process::CommandExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use windows::Win32::{
     Foundation::{CloseHandle, HANDLE},
@@ -66,7 +69,7 @@ struct Tool {
     sha256: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct Resolved {
     pub id: String,
     pub title: String,
@@ -159,11 +162,38 @@ pub fn canonical_url(input: &str) -> Result<String> {
 }
 
 pub fn client() -> Result<Client> {
-    Ok(Client::builder()
-        .user_agent("MikuMusic/0.1 (+personal-player)")
+    static SHARED_CLIENT: OnceLock<Client> = OnceLock::new();
+    if let Some(c) = SHARED_CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let c = Client::builder()
+        .user_agent("MikuMusic/0.2 (+personal-player)")
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(20))
-        .build()?)
+        .build()?;
+    let _ = SHARED_CLIENT.set(c.clone());
+    Ok(c)
+}
+
+const STREAM_CACHE_TTL: Duration = Duration::from_secs(600);
+const STREAM_CACHE_MAX: usize = 32;
+
+fn tool_verify_cache() -> &'static Mutex<HashMap<PathBuf, (u64, SystemTime)>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (u64, SystemTime)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn stream_cache() -> &'static Mutex<HashMap<String, (Instant, Resolved)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, Resolved)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn invalidate(input: &str) {
+    if let Ok(url) = canonical_url(input)
+        && let Ok(mut cache) = stream_cache().lock()
+    {
+        cache.remove(&url);
+    }
 }
 
 fn tools() -> ToolManifest {
@@ -220,6 +250,9 @@ pub fn install_tools(paths: &Paths, cancel: &AtomicBool, progress: impl Fn(Strin
         );
         output.as_file().sync_all()?;
         output.persist(&destination).map_err(|e| e.error)?;
+        if let Ok(mut cache) = tool_verify_cache().lock() {
+            cache.remove(&destination);
+        }
     }
     Ok(())
 }
@@ -228,13 +261,26 @@ pub fn remove_tools(paths: &Paths) -> Result<()> {
     for tool in tools().files {
         let path = paths.tools.join(tool.name);
         if path.exists() {
-            fs::remove_file(path)?;
+            fs::remove_file(&path)?;
+        }
+        if let Ok(mut cache) = tool_verify_cache().lock() {
+            cache.remove(&path);
         }
     }
     Ok(())
 }
 
 fn verify_file(path: &Path, expected: &str) -> Result<()> {
+    let meta = fs::metadata(path)?;
+    let stamp = (
+        meta.len(),
+        meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+    );
+    if let Ok(cache) = tool_verify_cache().lock()
+        && cache.get(path) == Some(&stamp)
+    {
+        return Ok(());
+    }
     let mut file = File::open(path)?;
     let mut hash = Sha256::new();
     let mut bytes = [0u8; 65536];
@@ -249,16 +295,36 @@ fn verify_file(path: &Path, expected: &str) -> Result<()> {
         hex::encode(hash.finalize()) == expected,
         "Bộ hỗ trợ đã thay đổi; hãy cài lại"
     );
+    if let Ok(mut cache) = tool_verify_cache().lock() {
+        cache.insert(path.to_path_buf(), stamp);
+    }
     Ok(())
 }
 
 pub fn resolve(paths: &Paths, input: &str, cancel: &AtomicBool) -> Result<Resolved> {
+    resolve_inner(paths, input, cancel, false)
+}
+
+pub fn resolve_fresh(paths: &Paths, input: &str, cancel: &AtomicBool) -> Result<Resolved> {
+    resolve_inner(paths, input, cancel, true)
+}
+
+fn resolve_inner(paths: &Paths, input: &str, cancel: &AtomicBool, fresh: bool) -> Result<Resolved> {
     let original = canonical_url(input)?;
+    if !fresh
+        && let Ok(mut cache) = stream_cache().lock()
+        && let Some((at, resolved)) = cache.get(&original)
+    {
+        if at.elapsed() < STREAM_CACHE_TTL {
+            return Ok(resolved.clone());
+        }
+        cache.remove(&original);
+    }
     ensure!(
         tools_ready(paths),
         "Chưa cài bộ hỗ trợ YouTube. Chọn ‘Cài YouTube’ trong ứng dụng."
     );
-    // Validate executables before running them, not just at installation.
+    // Validate executables once per session (re-hashing if size or mtime changes).
     for tool in tools().files {
         verify_file(&paths.tools.join(tool.name), &tool.sha256)?;
     }
@@ -336,6 +402,17 @@ pub fn resolve(paths: &Paths, input: &str, cancel: &AtomicBool) -> Result<Resolv
     ensure!(!resolved.is_live, "Bản này chưa hỗ trợ livestream");
     let audio = Url::parse(&resolved.url)?;
     ensure!(audio.scheme() == "https", "Nguồn âm thanh phải dùng HTTPS");
+    if let Ok(mut cache) = stream_cache().lock() {
+        if cache.len() >= STREAM_CACHE_MAX
+            && let Some(oldest) = cache
+                .iter()
+                .min_by_key(|(_, (at, _))| *at)
+                .map(|(k, _)| k.clone())
+        {
+            cache.remove(&oldest);
+        }
+        cache.insert(original, (Instant::now(), resolved.clone()));
+    }
     Ok(resolved)
 }
 

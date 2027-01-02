@@ -8,8 +8,8 @@ export const sampleTracks = [
 ];
 
 export const mixes = [
-  { id: 'daily', title: 'Miku Daily Mix', description: 'Một chút J-pop, một chút mơ mộng.', art: '/art/miku.webp', label: 'DAILY MIX', category: 'music', ids: ['blue-hour', 'bloom', 'sky'], tint: '#64c7c0' },
-  { id: 'night', title: 'Tokyo After Dark', description: 'Lạc giữa những ánh đèn thành phố.', art: '/art/city.webp', label: 'AFTER HOURS', category: 'music', ids: ['neon', 'blue-hour', 'sunset'], tint: '#d7a6f5' },
+  { id: 'daily', title: 'Miku Daily Mix', description: 'Một chút J-pop, một chút mơ mộng.', art: '/art/miku.webp', label: 'DAILY MIX', category: 'music', ids: ['blue-hour', 'bloom', 'sky'], tint: '#56ccf2' },
+  { id: 'night', title: 'Tokyo After Dark', description: 'Lạc giữa những ánh đèn thành phố.', art: '/art/city.webp', label: 'AFTER HOURS', category: 'music', ids: ['neon', 'blue-hour', 'sunset'], tint: '#7dddf8' },
   { id: 'bloom', title: 'Soft Bloom', description: 'Những giai điệu dịu dàng như nắng.', art: '/art/bloom.webp', label: 'SLOW MORNINGS', category: 'music', ids: ['bloom', 'sky', 'ocean'], tint: '#f1b4bb' },
   { id: 'focus', title: 'In My Own World', description: 'Đeo tai nghe. Để thế giới chậm lại.', art: '/art/mountains.webp', label: 'DEEP FOCUS', category: 'focus', ids: ['sky', 'ocean', 'blue-hour'], tint: '#b7c5e0' },
   { id: 'coast', title: 'Ocean State of Mind', description: 'Mang theo một chút bình yên.', art: '/art/ocean.webp', label: 'EASY LISTENING', category: 'focus', ids: ['ocean', 'sunset', 'sky'], tint: '#b4d5dc' },

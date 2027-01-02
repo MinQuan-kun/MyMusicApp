@@ -26,17 +26,18 @@ export function createAudioPlayer({ onState = () => {}, onEnded = () => {} } = {
     muted: audio.muted,
     error,
   });
-  const emit = () => {
-    if (!destroyed) onState(state());
+  const emit = (kind = 'state') => {
+    if (!destroyed) onState(state(), kind);
   };
   const listen = (event, handler) => {
     audio.addEventListener(event, handler);
     listeners.push([event, handler]);
   };
 
-  for (const event of ['play', 'playing', 'pause', 'timeupdate', 'loadedmetadata', 'durationchange', 'seeked', 'volumechange', 'emptied']) {
-    listen(event, emit);
+  for (const event of ['play', 'playing', 'pause', 'loadedmetadata', 'durationchange', 'seeked', 'volumechange', 'emptied']) {
+    listen(event, () => emit(event));
   }
+  listen('timeupdate', () => emit('timeupdate'));
   listen('error', () => {
     if (!source || !audio.error) return;
     error = audio.error.code === 2

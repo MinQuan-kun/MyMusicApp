@@ -24,8 +24,14 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val handler = Handler(Looper.getMainLooper())
     private var retriedId: String? = null
+    private var lastSavedJson: String? = null
     private val saveTask = object : Runnable {
-        override fun run() { save(); handler.postDelayed(this, 10_000) }
+        override fun run() {
+            if (::player.isInitialized && player.isPlaying) {
+                save()
+                handler.postDelayed(this, 10_000)
+            }
+        }
     }
     override fun onCreate() {
         super.onCreate()
@@ -64,8 +70,16 @@ class PlaybackService : MediaSessionService() {
             }
         }).build()
         player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { retriedId = null; save() }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                retriedId = null
+                save()
+                prefetchNext()
+            }
             override fun onPlaybackStateChanged(playbackState: Int) { save() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                handler.removeCallbacks(saveTask)
+                if (isPlaying) handler.postDelayed(saveTask, 10_000)
+            }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { save() }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { save() }
             override fun onRepeatModeChanged(repeatMode: Int) { save() }
@@ -90,7 +104,19 @@ class PlaybackService : MediaSessionService() {
             }
         })
         restore()
-        handler.postDelayed(saveTask, 10_000)
+    }
+    private fun prefetchNext() {
+        val nextIndex = player.nextMediaItemIndex
+        if (nextIndex == C.INDEX_UNSET) return
+        val nextId = player.getMediaItemAt(nextIndex).mediaId
+        app.io.execute {
+            runCatching {
+                val track = app.db.library().track(nextId) ?: return@execute
+                if (track.sourceType == "youtube" && !track.offline()) {
+                    YouTubeSource.resolve(track.sourceUri)
+                }
+            }
+        }
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -102,7 +128,10 @@ class PlaybackService : MediaSessionService() {
         for (i in 0 until player.mediaItemCount) ids.put(player.getMediaItemAt(i).mediaId)
         val state = JSONObject().put("queue", ids).put("index", player.currentMediaItemIndex)
             .put("positionMs", player.currentPosition.coerceAtLeast(0)).put("shuffle", player.shuffleModeEnabled).put("repeat", player.repeatMode)
-        app.preferences.edit().putString("state", state.toString()).apply()
+        val json = state.toString()
+        if (json == lastSavedJson) return
+        lastSavedJson = json
+        app.preferences.edit().putString("state", json).apply()
     }
     private fun restore() {
         val text = app.preferences.getString("state", null) ?: return

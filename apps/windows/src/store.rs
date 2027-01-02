@@ -71,8 +71,10 @@ impl Store {
 
     pub fn tracks(&self) -> Result<Vec<Track>> {
         let mut stmt = self.conn.prepare("SELECT id,title,artist,duration_ms,source_type,source_uri,file_path FROM tracks ORDER BY title COLLATE NOCASE,id")?;
-        Ok(stmt
+        let tracks = stmt
             .query_map([], |r| {
+                let file_path: Option<String> = r.get(6)?;
+                let is_offline = file_path.as_deref().is_some_and(|p| Path::new(p).is_file());
                 Ok(Track {
                     id: r.get(0)?,
                     title: r.get(1)?,
@@ -80,11 +82,44 @@ impl Store {
                     duration_ms: r.get(3)?,
                     source_type: r.get(4)?,
                     source_uri: r.get(5)?,
-                    file_path: r.get(6)?,
+                    file_path,
                     media_path: None,
+                    is_offline,
                 })
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()?)
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(tracks)
+    }
+
+    pub fn find_track_by_source(
+        &self,
+        source_type: &str,
+        source_uri: &str,
+    ) -> Result<Option<Track>> {
+        self.conn
+            .query_row(
+                "SELECT id,title,artist,duration_ms,source_type,source_uri,file_path FROM tracks WHERE source_type=?1 AND source_uri=?2 LIMIT 1",
+                params![source_type, source_uri],
+                |r| {
+                    let file_path: Option<String> = r.get(6)?;
+                    let is_offline = file_path
+                        .as_deref()
+                        .is_some_and(|p| Path::new(p).is_file());
+                    Ok(Track {
+                        id: r.get(0)?,
+                        title: r.get(1)?,
+                        artist: r.get(2)?,
+                        duration_ms: r.get(3)?,
+                        source_type: r.get(4)?,
+                        source_uri: r.get(5)?,
+                        file_path,
+                        media_path: None,
+                        is_offline,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
     }
 
     pub fn upsert_track(&self, t: &Track) -> Result<String> {
@@ -137,13 +172,21 @@ impl Store {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        for p in &mut result {
+        if !result.is_empty() {
+            let mut members = std::collections::HashMap::<String, Vec<String>>::new();
             let mut s = self.conn.prepare(
-                "SELECT track_id FROM playlist_tracks WHERE playlist_id=?1 ORDER BY position",
+                "SELECT playlist_id,track_id FROM playlist_tracks ORDER BY playlist_id,position",
             )?;
-            p.track_ids = s
-                .query_map([&p.id], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
+            let rows = s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (pid, tid) = row?;
+                members.entry(pid).or_default().push(tid);
+            }
+            for p in &mut result {
+                if let Some(ids) = members.remove(&p.id) {
+                    p.track_ids = ids;
+                }
+            }
         }
         Ok(result)
     }
