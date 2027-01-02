@@ -1,5 +1,14 @@
 # Kết quả kiểm chứng
 
+## Native 0.2.1 — giao diện Windows và Android
+
+- Giữ bố cục ba cột và thanh phát cố định trên Windows; Android dùng Home/Tìm kiếm/Thư viện, mini-player và trình phát đầy đủ. Bảng màu riêng gồm nền xanh đêm, xanh ngọc, xanh lam, hồng nhẹ, trắng và xám; ảnh bìa đóng gói cục bộ.
+- Windows: 12 unit tests qua, 1 test metadata có mạng bỏ qua; Clippy `-D warnings` qua. Kiểm thử gồm lưu yêu thích qua lần mở lại, xử lý thiết lập hỏng, lịch sử tối đa 8 bài và chọn bài trong hàng đợi mà không đổi thứ tự.
+- Android: 9 unit tests qua, 1 network test bỏ qua; lint debug 0 lỗi / 81 cảnh báo, lintVitalRelease và build release qua sau đổi theme. Bổ sung kiểm thử danh sách ID yêu thích/lịch sử bị hỏng hoặc trùng lặp. APK ký v2 hợp lệ, versionName `0.2.1`, versionCode `3`, 3.001.135 byte; giữ khóa ký hiện tại.
+- Windows: `cargo check --locked` và build release qua sau đổi theme. ZIP portable 14.076.234 byte, kiểm tra toàn vẹn ZIP và SHA-256 của EXE bên trong trùng với EXE release vừa build. Không đóng gói thư viện kiểm thử hoặc nhạc mẫu.
+- Đã quan sát được bố cục Windows mới trước lượt đổi palette cuối. Người dùng nhấn Escape dừng Computer Use trong lúc chuẩn bị preview cuối, nên dừng thao tác giao diện; chưa chụp và kiểm tra trực quan palette cuối. ATD Android cài APK thành công nhưng screencap treo sau khi bật drawing, chưa có ảnh Android mới đáng tin cậy. Không dùng ảnh cũ làm preview của bản này.
+- Chưa kiểm chứng lại đăng nhập Google thật, nguồn YouTube, RAM/pin hoặc phát nền dài hạn trên điện thoại thật trong lượt đổi UI này. Các kết quả web và 0.2.0 bên dưới là lịch sử, không phải kiểm chứng của giao diện native mới.
+
 ## Gói phát hành Windows PC và Android
 
 - Release dành cho người dùng chỉ đính kèm `Miku-Music-Windows-x64.zip` và `Miku-Music.apk`; web giữ trong repository để preview.

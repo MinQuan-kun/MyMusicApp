@@ -215,6 +215,19 @@ impl Store {
         self.conn.execute("DELETE FROM tracks WHERE id=?1", [id])?;
         Ok(())
     }
+    pub fn track_ids_setting(&self, key: &str) -> Vec<String> {
+        self.conn
+            .query_row("SELECT value FROM settings WHERE key=?1", [key], |row| {
+                row.get::<_, String>(0)
+            })
+            .ok()
+            .and_then(|value| serde_json::from_str(&value).ok())
+            .unwrap_or_default()
+    }
+    pub fn save_track_ids_setting(&self, key: &str, ids: &[String]) -> Result<()> {
+        self.conn.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", rusqlite::params![key, serde_json::to_string(ids)?])?;
+        Ok(())
+    }
     pub fn playback(&self) -> PlaybackState {
         self.conn
             .query_row("SELECT value FROM settings WHERE key='playback'", [], |r| {
@@ -233,6 +246,25 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn liked_ids_survive_reopening_and_corrupt_settings_are_ignored() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let paths = Paths::at(directory.path().to_path_buf())?;
+        let db = Store::open(&paths)?;
+        assert!(db.track_ids_setting("liked_track_ids").is_empty());
+        db.save_track_ids_setting("liked_track_ids", &["a".into(), "b".into()])?;
+        drop(db);
+        let db = Store::open(&paths)?;
+        assert_eq!(db.track_ids_setting("liked_track_ids"), vec!["a", "b"]);
+        db.save_track_ids_setting("liked_track_ids", &["b".into()])?;
+        assert_eq!(db.track_ids_setting("liked_track_ids"), vec!["b"]);
+        db.conn.execute(
+            "UPDATE settings SET value='invalid-json' WHERE key='liked_track_ids'",
+            [],
+        )?;
+        assert!(db.track_ids_setting("liked_track_ids").is_empty());
+        Ok(())
+    }
     #[test]
     fn dedup_preserves_download_and_playlist_order() -> Result<()> {
         let d = tempfile::tempdir()?;

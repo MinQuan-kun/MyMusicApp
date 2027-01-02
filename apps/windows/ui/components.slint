@@ -1,12 +1,17 @@
 export global Theme {
-    out property <color> background: #07111f;
-    out property <color> surface: #0e1c30;
-    out property <color> raised: #162a45;
-    out property <color> line: #213b5e;
-    out property <color> text: #edf6ff;
-    out property <color> muted: #8ea9c9;
-    out property <color> mint: #56ccf2;
-    out property <color> pink: #7ce8e0;
+    out property <color> shell: #0B1220;
+    out property <color> background: #111C2C;
+    out property <color> surface: #172539;
+    out property <color> raised: #20344B;
+    out property <color> line: #26384C;
+    out property <color> text: #F3F7FC;
+    out property <color> muted: #9EACC0;
+    out property <color> mint: #5EE1D0;
+    out property <color> pink: #EBA6C2;
+    out property <color> accent-ink: #092323;
+    out property <color> selected: #1C3B46;
+    out property <color> blue: #254D78;
+    out property <color> blue-deep: #193652;
 }
 export global Interaction { in-out property <bool> modal-open; }
 
@@ -26,8 +31,8 @@ export component Action inherits Rectangle {
     preferred-height: 40px; min-height: 36px;
     min-width: root.text == "" ? 40px : content.min-width;
     horizontal-stretch: 0; vertical-stretch: 0;
-    border-radius: 10px;
-    background: !root.active ? transparent : root.primary ? (touch.pressed ? #38b2e0 : touch.has-hover ? #7dddf8 : Theme.mint) : touch.pressed ? #1f3b5f : root.selected ? #163254 : touch.has-hover ? Theme.raised : transparent;
+    border-radius: root.text == "" ? 20px : 999px;
+    background: !root.active ? transparent : root.primary ? (touch.pressed ? #46C7B7 : touch.has-hover ? #7BEBDD : Theme.mint) : touch.pressed ? Theme.line : root.selected ? Theme.selected : touch.has-hover ? Theme.raised : transparent;
     border-width: focus.has-focus ? 2px : 0px;
     border-color: Theme.mint;
     opacity: root.enabled ? 1 : 0.35;
@@ -35,7 +40,7 @@ export component Action inherits Rectangle {
     accessible-role: button; accessible-label: root.label; accessible-enabled: root.active;
     accessible-action-default => { if root.active { root.clicked(); } }
     forward-focus: focus;
-    private property <color> foreground: root.primary ? #061524 : root.danger ? #ff8fb1 : root.selected ? Theme.mint : Theme.text;
+    private property <color> foreground: root.primary ? Theme.accent-ink : root.danger ? Theme.pink : root.selected ? Theme.mint : Theme.text;
     content := HorizontalLayout {
         padding-left: root.text == "" ? 10px : 14px; padding-right: root.text == "" ? 10px : 14px; padding-top: 0px; padding-bottom: 0px; spacing: 9px;
         alignment: root.centered ? center : start;
@@ -48,7 +53,7 @@ export component Action inherits Rectangle {
         enabled: root.active;
         key-pressed(event) => { if event.text == Key.Space || event.text == Key.Return { root.clicked(); return accept; } return reject; }
     }
-    Tooltip { Rectangle { background: #142842; border-width: 1px; border-color: #264870; border-radius: 6px; HorizontalLayout { padding: 8px; Text { text: root.label; color: Theme.text; font-size: 12px; } } } }
+    Tooltip { Rectangle { background: Theme.raised; border-width: 1px; border-color: Theme.line; border-radius: 6px; HorizontalLayout { padding: 8px; Text { text: root.label; color: Theme.text; font-size: 12px; } } } }
 }
 
 export component NavItem inherits Action {
@@ -83,13 +88,13 @@ export component SeekBar inherits Rectangle {
         }
     }
     Rectangle { y: (parent.height - self.height) / 2; height: 4px; width: parent.width; background: Theme.line; border-radius: 2px; }
-    Rectangle { y: (parent.height - self.height) / 2; height: 4px; width: parent.width * clamp(root.value / max(1, root.maximum), 0, 1); background: @linear-gradient(90deg, Theme.mint 0%, #99e5ff 70%, Theme.pink 100%); border-radius: 2px; }
+    Rectangle { y: (parent.height - self.height) / 2; height: 4px; width: parent.width * clamp(root.value / max(1, root.maximum), 0, 1); background: Theme.mint; border-radius: 2px; }
     Rectangle {
         x: (parent.width - self.width) * clamp(root.value / max(1, root.maximum), 0, 1);
         y: (parent.height - self.height) / 2;
         height: touch.has-hover || touch.pressed || focus.has-focus ? 13px : 8px;
         width: self.height;
-        background: touch.pressed ? #b3eeff : Theme.mint;
+        background: touch.pressed ? Theme.text : Theme.mint;
         border-radius: self.height / 2;
         animate height { duration: 110ms; easing: ease-out; }
         animate background { duration: 110ms; easing: ease-out; }
@@ -121,5 +126,14 @@ export component SeekBar inherits Rectangle {
             if event.text == Key.LeftArrow { root.set-value(root.value - 5, true); return accept; }
             return reject;
         }
+    }
+}
+
+
+export component Artwork inherits Rectangle {
+    in property <int> cover;
+    clip: true; border-radius: 4px; background: Theme.surface;
+    Image { width: parent.width; height: parent.height; image-fit: ImageFit.cover;
+        source: root.cover == 0 ? @image-url("../../../shared/branding/covers/city.png") : root.cover == 1 ? @image-url("../../../shared/branding/covers/ocean.png") : root.cover == 2 ? @image-url("../../../shared/branding/covers/bloom.png") : root.cover == 3 ? @image-url("../../../shared/branding/covers/mountains.png") : root.cover == 4 ? @image-url("../../../shared/branding/covers/sky.png") : @image-url("../../../shared/branding/covers/sunset.png");
     }
 }

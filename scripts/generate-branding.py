@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate shared Midnight Violet cyber logo, 32 UI icons, and pastel anime Miku artwork.
+"""Generate the shared music logo, UI icons, and project anime artwork.
 
 Build-only prerequisites: Pillow and @resvg/resvg-js in .tools/branding.
 No artwork, fonts, music, or executable code is downloaded by this script.
@@ -346,11 +346,32 @@ def build_artwork() -> bytes:
         },
     }
     put(web_art / "credits.json", json.dumps(credits, indent=2, ensure_ascii=False) + "\n")
+    # Native cards share stable square artwork, without runtime image downloads.
+    for name in ("city", "ocean", "bloom", "mountains", "sky", "sunset", "miku"):
+        square = ImageOps.fit(
+            Image.open(web_art / f"{name}.webp").convert("RGB"),
+            (320, 320), method=Image.Resampling.LANCZOS,
+        )
+        native_png = io.BytesIO()
+        square.save(native_png, format="PNG", optimize=True)
+        put(BRAND / "covers" / f"{name}.png", native_png.getvalue())
+        native_webp = io.BytesIO()
+        square.save(native_webp, format="WEBP", quality=84, method=6)
+        put(RES / "drawable-nodpi" / f"cover_{name}.webp", native_webp.getvalue())
     return png_buf.getvalue()
 
 
 # Crisp, optically balanced 24x24 icon set shared across Windows, Android, and Web.
 ICON_PATHS: dict[str, list[str]] = {
+    "home": ["M3,10L12,3L21,10V21H15V14H9V21H3Z"],
+    "heart": ["M20.8,4.6A5.5,5.5 0 0,0 13,4.6L12,5.7L10.9,4.6A5.5,5.5 0 0,0 3.1,12.4L12,21L20.8,12.4A5.5,5.5 0 0,0 20.8,4.6Z"],
+    "heart_filled": ["M20.8,4.6A5.5,5.5 0 0,0 13,4.6L12,5.7L10.9,4.6A5.5,5.5 0 0,0 3.1,12.4L12,21L20.8,12.4A5.5,5.5 0 0,0 20.8,4.6Z"],
+    "collapse": ["M4,4H20V20H4Z", "M9,4V20M16,9L13,12L16,15"],
+    "expand": ["M4,4H20V20H4Z", "M9,4V20M13,9L16,12L13,15"],
+    "lyrics": ["M4,3H20V17H9L4,21Z", "M8,7H16M8,11H14"],
+    "device": ["M3,4H17V15H3Z", "M7,19H13M10,15V19M19,10H23V21H16V17"],
+    "pin": ["M9,3H15M10,3V9L6,13V15H18V13L14,9V3M12,15V22"],
+    "forward": ["M9,5L16,12L9,19"],
     "library": ["M4,4.5H8.5V19.5H4Z", "M11.2,4.5H15.2V19.5H11.2Z", "M18,5.5L21,19"],
     "offline": ["M12,3.5V14.5M7.5,10.5L12,15L16.5,10.5", "M4.5,16.5V19C4.5,19.8 5.2,20.5 6,20.5H18C18.8,20.5 19.5,19.8 19.5,19V16.5"],
     "download": ["M12,3.5V14.5M7.5,10.5L12,15L16.5,10.5", "M4.5,16.5V19C4.5,19.8 5.2,20.5 6,20.5H18C18.8,20.5 19.5,19.8 19.5,19V16.5"],
@@ -435,7 +456,7 @@ def main() -> None:
 
     for name, paths in ICON_PATHS.items():
         shapes = [Shape(d, "none", WHITE, 1.9) for d in paths]
-        if name in {"play", "previous", "next", "pause"}:
+        if name in {"play", "previous", "next", "pause", "heart_filled"}:
             shapes = [Shape(d, WHITE) for d in paths]
         elif name == "more":
             shapes = [ellipse(12, y, 1.6, 1.6, WHITE) for y in (5, 12, 19)]

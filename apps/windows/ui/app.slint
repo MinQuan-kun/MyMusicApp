@@ -1,13 +1,22 @@
 import { LineEdit, ListView, ScrollView, ComboBox, Palette } from "std-widgets.slint";
-import { Theme, Interaction, Action, NavItem, SeekBar } from "components.slint";
+import { Theme, Interaction, Action, NavItem, SeekBar, Artwork } from "components.slint";
 
-export struct TrackRow { id: string, title: string, artist: string, detail: string, offline: bool, active: bool }
+export struct TrackRow { id: string, title: string, artist: string, detail: string, offline: bool, active: bool, liked: bool, duration: string, cover: int }
+export struct CollectionCard { title: string, subtitle: string, cover: int, target: int }
 export component AppWindow inherits Window {
     title: "Miku Music"; icon: @image-url("../../../shared/branding/app-icon.svg");
-    preferred-width: 1160px; preferred-height: 780px; min-width: 900px; min-height: 640px;
+    preferred-width: 1440px; preferred-height: 900px; min-width: 960px; min-height: 680px;
     background: Theme.background; default-font-family: "Segoe UI"; default-font-size: 14px;
     init => { Palette.color-scheme = ColorScheme.dark; }
     in property <[TrackRow]> tracks;
+    in property <[TrackRow]> queue-tracks;
+    in property <[TrackRow]> recent-tracks;
+    in property <[CollectionCard]> collections;
+    in property <int> filter-index;
+    in property <int> liked-count;
+    in property <string> now-id;
+    in property <int> now-cover;
+    in property <bool> now-liked;
     in property <[string]> view-names;
     in property <[string]> playlist-names;
     in property <int> view-index: 0;
@@ -20,7 +29,7 @@ export component AppWindow inherits Window {
     in property <bool> can-relink;
     in property <bool> selected-offline;
     in property <bool> has-selection;
-    in property <string> status: "Sẵn sàng";
+    in-out property <string> status: "Sẵn sàng";
     in property <string> now-title: "Chưa chọn bài hát";
     in property <string> now-artist: "Miku Music";
     in property <string> time-label: "0:00 / 0:00";
@@ -35,7 +44,15 @@ export component AppWindow inherits Window {
     in-out property <string> youtube-url;
     in-out property <string> playlist-name;
     in-out property <int> target-playlist: 0;
-    private property <bool> collapsed: root.width < 1000px;
+    private property <bool> library-collapsed;
+    private property <bool> library-expanded;
+    private property <bool> collapsed: root.library-collapsed || (!root.library-expanded && root.width < 1120px);
+    private property <bool> panel-open: root.width >= 1280px;
+    private property <bool> queue-tab;
+    private property <bool> home-page: true;
+    private property <int> card-limit: root.main-content-width < 530px ? 2 : root.main-content-width < 720px ? 3 : 4;
+    private property <length> main-content-width: root.width - 16px - (root.collapsed ? 72px : 236px) - 8px - (root.panel-open ? (root.width < 1340px ? 252px : 286px) + 8px : 0px) - 48px;
+    private property <length> card-art-size: (root.main-content-width - (root.card-limit - 1) * 13px) / root.card-limit - 24px;
     private property <bool> settings-open;
     private property <bool> add-open;
     private property <bool> playlist-open;
@@ -47,6 +64,7 @@ export component AppWindow inherits Window {
         Interaction.modal-open = root.modal-open;
         if root.modal-open { modal-focus.focus(); } else { shortcut-scope.focus(); }
     }
+    callback filter(int); callback like-track(string); callback open-collection(int); callback play-collection(int); callback play-recent(string); callback play-queue(int);
     callback import-files(); callback add-youtube(); callback tools();
     callback backup(bool); callback restore(); callback cancel-job();
     callback search(string); callback select-view(int); callback choose(int); callback play(int);
@@ -94,191 +112,285 @@ export component AppWindow inherits Window {
             }
             return reject;
         }
+
     VerticalLayout {
-        x: 0px; y: 0px; width: root.width; height: root.height;
-        padding: 0px; spacing: 0px;
-        HorizontalLayout {
-            spacing: 0px;
-            Rectangle {
-                width: root.collapsed ? 76px : 218px; background: #091526;
-                VerticalLayout {
-                    padding: root.collapsed ? 12px : 18px; spacing: 8px;
-                    HorizontalLayout {
-                        spacing: 10px; height: 64px; cross-axis-alignment: center;
-                        Image { source: @image-url("../../../shared/branding/logo.svg"); width: 40px; height: 40px; image-fit: contain; }
-                        if !root.collapsed: VerticalLayout {
-                            alignment: center; spacing: 0px;
-                            Text { text: "miku"; color: Theme.text; font-size: 29px; font-weight: 800; }
-                            Text { text: "M U S I C"; color: Theme.mint; font-size: 10px; }
+        x: 0px; y: 0px; width: root.width; height: root.height; padding: 0px; spacing: 0px;
+        Rectangle {
+            background: Theme.shell;
+            HorizontalLayout { padding: 8px; spacing: 8px;
+                Rectangle {
+                    width: root.collapsed ? 72px : 236px; background: Theme.background; border-radius: 10px;
+                    VerticalLayout { padding: root.collapsed ? 10px : 16px; spacing: 8px;
+                        HorizontalLayout { height: 48px; spacing: 9px; cross-axis-alignment: center;
+                            Rectangle { width: 30px; height: 30px; background: transparent;
+                                Image { source: @image-url("../../../shared/branding/logo-white.svg"); width: parent.width; height: parent.height; image-fit: contain; colorize: Theme.text; }
+                                Rectangle { x: 25px; y: 1px; width: 5px; height: 5px; border-radius: 3px; background: Theme.pink; }
+                            }
+                            if !root.collapsed: Text { text: "Miku Music"; color: Theme.text; font-size: 19px; font-weight: 700; vertical-alignment: center; }
                         }
-                    }
-                    Rectangle { height: 12px; background: transparent; }
-                    NavItem { caption: "Thư viện"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/library.svg"); selected: !root.settings-open && root.view-index == 0; clicked => { root.settings-open = false; root.select-view(0); } }
-                    NavItem { caption: "Có trên máy"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/offline.svg"); selected: !root.settings-open && root.view-index == 1; clicked => { root.settings-open = false; root.select-view(1); } }
-                    NavItem { caption: "Hàng đợi"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/queue.svg"); selected: !root.settings-open && root.view-index == 2; clicked => { root.settings-open = false; root.select-view(2); } }
-                    Rectangle { height: 16px; background: transparent; }
-                    HorizontalLayout {
-                        height: 40px; cross-axis-alignment: center;
-                        if !root.collapsed: Text { text: "PLAYLIST CỦA BẠN"; color: #678ab0; font-size: 10px; vertical-alignment: center; }
-                        Action { icon: @image-url("../../../shared/branding/icons/add.svg"); label: "Tạo playlist"; height: 32px; clicked => { root.editing-playlist = false; root.playlist-name = ""; root.playlist-open = true; } }
-                    }
-                    ListView {
-                        for name[i] in root.playlist-names: NavItem {
-                            caption: name; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/playlist.svg");
-                            selected: !root.settings-open && root.view-index == i + 3;
-                            clicked => { root.settings-open = false; root.select-view(i + 3); }
+                        NavItem { caption: "Trang chủ"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/home.svg"); selected: root.home-page && !root.settings-open; clicked => { root.home-page = true; root.settings-open = false; root.query = ""; root.search(""); root.select-view(0); } }
+                        NavItem { caption: "Tìm kiếm"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/search.svg"); clicked => { root.home-page = false; root.settings-open = false; search-input.focus(); } }
+                        Rectangle { height: 1px; background: Theme.line; }
+                        HorizontalLayout { height: 43px; cross-axis-alignment: center;
+                            NavItem { caption: "Thư viện"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/library.svg"); selected: !root.home-page && !root.settings-open; clicked => { root.home-page = false; root.settings-open = false; root.select-view(0); } }
+                            if !root.collapsed: Action { icon: @image-url("../../../shared/branding/icons/collapse.svg"); label: "Thu gọn thư viện"; clicked => { root.library-collapsed = true; root.library-expanded = false; } }
                         }
+                        if root.collapsed: Action { icon: @image-url("../../../shared/branding/icons/expand.svg"); label: "Mở rộng thư viện"; clicked => { root.library-collapsed = false; root.library-expanded = true; } }
+                        if !root.collapsed: HorizontalLayout { height: 37px; spacing: 5px;
+                            Action { text: "Playlist"; has-icon: false; selected: true; height: 32px; clicked => { root.home-page = false; root.settings-open = false; root.select-view(0); } }
+                            Action { icon: @image-url("../../../shared/branding/icons/add.svg"); label: "Tạo playlist"; height: 32px; clicked => { root.editing-playlist = false; root.playlist-name = ""; root.playlist-open = true; } }
+                        }
+                        if !root.collapsed: Text { text: "ĐÃ GHIM"; color: Theme.muted; font-size: 9px; letter-spacing: 1px; }
+                        NavItem { caption: "Bài hát đã thích"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/heart_filled.svg"); selected: root.filter-index == 3 && !root.settings-open; clicked => { root.home-page = false; root.settings-open = false; root.open-collection(-1); } }
+                        NavItem { caption: "Đã tải xuống"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/offline.svg"); selected: root.view-index == 1 && !root.settings-open; clicked => { root.home-page = false; root.settings-open = false; root.select-view(1); } }
+                        if !root.collapsed: Text { text: "PLAYLIST CỦA BẠN"; color: Theme.muted; font-size: 10px; letter-spacing: 1px; }
+                        ListView {
+                            for name[i] in root.playlist-names: NavItem {
+                                caption: name; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/playlist.svg"); selected: root.view-index == i + 3 && !root.settings-open;
+                                clicked => { root.settings-open = false; root.home-page = false; root.select-view(i + 3); }
+                            }
+                        }
+                        if root.collapsed: Action { icon: @image-url("../../../shared/branding/icons/add.svg"); label: "Tạo playlist"; clicked => { root.editing-playlist = false; root.playlist-name = ""; root.playlist-open = true; } }
+                        NavItem { caption: "Cài đặt"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/settings.svg"); selected: root.settings-open; clicked => { root.settings-open = true; } }
                     }
-                    NavItem { caption: "Cài đặt"; collapsed: root.collapsed; icon: @image-url("../../../shared/branding/icons/settings.svg"); selected: root.settings-open; clicked => { root.settings-open = true; } }
                 }
-                Rectangle { x: parent.width - 1px; y: 0px; width: 1px; height: parent.height; background: #19304d; }
-            }
-            VerticalLayout {
-                padding: root.collapsed ? 20px : 28px; spacing: 16px;
-                HorizontalLayout {
-                    spacing: 16px; height: 44px; cross-axis-alignment: center;
-                    Rectangle {
-                        height: 44px; background: Theme.surface; border-radius: 12px;
-                        border-width: search-input.has-focus ? 1.5px : 1px;
-                        border-color: search-input.has-focus ? Theme.mint : #1e3757;
-                        animate border-color { duration: 140ms; easing: ease-out; }
-                        HorizontalLayout { padding-left: 14px; padding-right: 14px; spacing: 10px; cross-axis-alignment: center;
-                            Image { source: @image-url("../../../shared/branding/icons/search.svg"); colorize: search-input.has-focus ? Theme.mint : Theme.muted; width: 20px; height: 20px; }
+                main-pane := Rectangle {
+                    background: Theme.background; border-radius: 10px; clip: true;
+                    Rectangle { height: 280px; width: parent.width; background: @linear-gradient(180deg, Theme.blue 0%, Theme.blue-deep 58%, Theme.background 100%); }
+                    VerticalLayout { padding: 24px; spacing: 17px;
+                        HorizontalLayout { height: 45px; spacing: 12px; cross-axis-alignment: center;
+                            Action { icon: @image-url("../../../shared/branding/icons/home.svg"); label: "Trang chủ"; clicked => { root.home-page = true; root.settings-open = false; root.query = ""; root.search(""); root.select-view(0); } }
                             Rectangle {
-                                height: 24px;
-                                Text { visible: root.query == ""; text: "Tìm bài hát hoặc nghệ sĩ… (Ctrl+F)"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                                search-input := TextInput { enabled: !root.modal-open; single-line: true; text <=> root.query; color: Theme.text; font-size: 13px; vertical-alignment: center; selection-background-color: #215987; selection-foreground-color: Theme.text; edited => { root.search(self.text); root.settings-open = false; } }
-                            }
-                        }
-                    }
-                    Action { text: "Thêm nhạc"; icon: @image-url("../../../shared/branding/icons/add.svg"); primary: true; enabled: !root.busy; clicked => { root.add-open = true; } }
-                }
-                if !root.settings-open: VerticalLayout {
-                    spacing: 18px;
-                    if root.view-index == 0 && root.query == "": Rectangle {
-                        height: root.height < 710px ? 136px : 186px;
-                        background: @linear-gradient(115deg, #07111f 0%, #0f2542 58%, #16365c 100%);
-                        border-radius: 18px; border-width: 1px; border-color: #24446b; clip: true;
-                        Image { x: parent.width - self.width; y: -12px; height: parent.height + 32px; width: self.height * 1.25; source: @image-url("../../../shared/branding/miku-art.png"); image-fit: contain; }
-                        VerticalLayout { padding: 24px; spacing: 8px;
-                            Text { text: "miku music"; color: Theme.mint; font-size: 12px; font-weight: 700; }
-                            Text { text: "Nhạc của bạn.\nThế giới của bạn."; color: Theme.text; font-size: root.height < 710px ? 25px : 31px; font-weight: 700; }
-                            HorizontalLayout { spacing: 6px; padding-top: 4px;
-                                Rectangle { width: 42px; height: 3px; border-radius: 2px; background: Theme.mint; }
-                                Rectangle { width: 14px; height: 3px; border-radius: 2px; background: Theme.pink; }
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        height: 48px; spacing: 12px; cross-axis-alignment: center;
-                        VerticalLayout { spacing: 3px;
-                            Text { text: root.heading; color: Theme.text; font-size: 23px; font-weight: 700; overflow: elide; }
-                            Text { text: root.subtitle; color: Theme.muted; font-size: 11px; overflow: elide; }
-                        }
-                        if root.view-index >= 3: Action { icon: @image-url("../../../shared/branding/icons/edit.svg"); label: "Quản lý playlist"; clicked => { root.editing-playlist = true; root.playlist-name = root.heading; root.playlist-open = true; } }
-                    }
-                    Rectangle {
-                        background: Theme.background;
-                        if root.tracks.length > 0: ListView {
-                            for row[i] in root.tracks: Rectangle {
-                                height: 68px; border-radius: 12px;
-                                background: row.active ? #122c4a : root.selected-id == row.id ? Theme.surface : row-touch.has-hover ? #10233b : transparent;
-                                animate background { duration: 120ms; easing: ease-out; }
-                                if row.active: Rectangle { x: 0px; y: 14px; width: 3px; height: 40px; border-radius: 2px; background: @linear-gradient(180deg, Theme.mint 0%, Theme.pink 100%); }
-                                row-touch := TouchArea {
-                                    clicked => { root.choose(i); }
-                                    double-clicked => { root.choose(i); root.play(i); }
-                                }
-                                HorizontalLayout { padding: 10px; spacing: 12px; cross-axis-alignment: center;
-                                    Rectangle { width: 44px; height: 44px; border-radius: 10px; background: row.active ? #1c446e : #132842; clip: true;
-                                        Image { source: @image-url("../../../shared/branding/logo.svg"); width: 28px; height: 28px; x: 8px; y: 8px; image-fit: contain; }
+                                height: 44px; background: Theme.surface; border-radius: 999px; border-width: search-input.has-focus ? 2px : 1px; border-color: search-input.has-focus ? Theme.mint : Theme.line;
+                                HorizontalLayout { padding-left: 15px; padding-right: 15px; spacing: 10px; cross-axis-alignment: center;
+                                    Image { source: @image-url("../../../shared/branding/icons/search.svg"); colorize: Theme.muted; width: 20px; height: 20px; }
+                                    Rectangle { height: 24px;
+                                        Text { visible: root.query == ""; text: "Bạn muốn nghe gì?"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                                        search-input := TextInput { enabled: !root.modal-open; single-line: true; text <=> root.query; color: Theme.text; font-size: 13px; vertical-alignment: center; selection-background-color: Theme.blue; selection-foreground-color: Theme.text; edited => { root.search(self.text); root.home-page = false; root.settings-open = false; } }
                                     }
-                                    VerticalLayout { spacing: 4px; alignment: center;
-                                        Text { text: row.title; color: row.active ? Theme.mint : Theme.text; font-size: 14px; font-weight: 600; overflow: elide; }
-                                        Text { text: row.artist == "" ? "Không rõ nghệ sĩ" : row.artist; color: Theme.muted; font-size: 12px; overflow: elide; }
+                                }
+                            }
+                            Action { icon: @image-url("../../../shared/branding/icons/add.svg"); label: "Thêm nhạc"; enabled: !root.busy; clicked => { root.add-open = true; } }
+                            Action { text: "M"; has-icon: false; label: "Hồ sơ cục bộ và cài đặt"; background: Theme.blue-deep; border-width: 1px; border-color: Theme.pink; border-radius: 999px; width: 40px; clicked => { root.settings-open = true; } }
+                        }
+                        if !root.settings-open: VerticalLayout { spacing: 16px;
+                            HorizontalLayout { height: 34px; spacing: 7px;
+                                Action { text: "Tất cả"; has-icon: false; selected: root.filter-index == 0; height: 33px; clicked => { root.filter(0); } }
+                                Action { text: "Âm nhạc"; has-icon: false; selected: root.filter-index == 1; height: 33px; clicked => { root.filter(1); } }
+                                Action { text: "Offline"; has-icon: false; selected: root.filter-index == 2; height: 33px; clicked => { root.filter(2); } }
+                                Rectangle { horizontal-stretch: 1; background: transparent; }
+                            }
+                            if root.home-page && root.query == "" && root.height >= 760px: VerticalLayout { spacing: 13px;
+                                HorizontalLayout { height: 27px; cross-axis-alignment: center;
+                                    Text { text: root.recent-tracks.length > 0 ? "Nghe gần đây" : "Dành riêng cho bạn"; color: Theme.text; font-size: 23px; font-weight: 700; }
+                                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                                    Text { text: "GÓC NHẠC RIÊNG"; color: Theme.pink; font-size: 9px; letter-spacing: 1px; }
+                                }
+                                HorizontalLayout { spacing: 13px; height: root.card-art-size + 70px;
+                                    for card[i] in root.collections: Rectangle {
+
+                                        visible: root.recent-tracks.length == 0 && i < root.card-limit; width: root.card-art-size + 24px; horizontal-stretch: 0; background: card-touch.has-hover ? Theme.raised : Theme.surface; border-radius: 8px; clip: true;
+                                        animate background { duration: 120ms; }
+                                        card-touch := TouchArea { enabled: !root.modal-open; mouse-cursor: pointer; clicked => { root.home-page = false; root.open-collection(card.target); } }
+                                        VerticalLayout { padding: 12px; spacing: 8px;
+                                            Rectangle { height: root.card-art-size; clip: true; border-radius: 5px;
+                                                Artwork { cover: card.cover; width: parent.width; height: parent.height; }
+                                                if card-touch.has-hover: Action { x: parent.width - 50px; y: parent.height - 50px; width: 42px; height: 42px; primary: true; icon: @image-url("../../../shared/branding/icons/play.svg"); label: "Phát " + card.title; clicked => { root.home-page = false; root.play-collection(card.target); } }
+                                            }
+                                            Text { text: card.title; color: Theme.text; font-size: 12px; font-weight: 650; overflow: elide; }
+                                            Text { text: card.subtitle; color: Theme.muted; font-size: 10px; overflow: elide; }
+                                        }
                                     }
-                                    Text { text: row.detail; color: row.offline ? Theme.mint : Theme.muted; font-size: 11px; vertical-alignment: center; width: 100px; horizontal-alignment: right; }
-                                    Action { icon: @image-url("../../../shared/branding/icons/play.svg"); label: "Phát " + row.title; clicked => { root.play(i); } }
-                                    Action { icon: @image-url("../../../shared/branding/icons/more.svg"); label: "Tùy chọn bài hát"; clicked => { root.choose(i); root.selected-title = row.title; root.track-open = true; } }
+                                    for row[i] in root.recent-tracks: Rectangle {
+                                        visible: i < root.card-limit; width: root.card-art-size + 24px; horizontal-stretch: 0; background: recent-touch.has-hover ? Theme.raised : Theme.surface; border-radius: 8px; clip: true;
+                                        recent-touch := TouchArea { enabled: !root.modal-open; mouse-cursor: pointer; clicked => { root.play-recent(row.id); } }
+                                        VerticalLayout { padding: 12px; spacing: 8px;
+                                            Rectangle { height: root.card-art-size; clip: true; border-radius: 5px;
+                                                Artwork { cover: row.cover; width: parent.width; height: parent.height; }
+                                                if recent-touch.has-hover: Action { x: parent.width - 50px; y: parent.height - 50px; width: 42px; height: 42px; primary: true; icon: @image-url("../../../shared/branding/icons/play.svg"); label: "Phát " + row.title; clicked => { root.play-recent(row.id); } }
+                                            }
+                                            Text { text: row.title; color: row.active ? Theme.mint : Theme.text; font-size: 12px; font-weight: 650; overflow: elide; }
+                                            Text { text: row.artist == "" ? "Không rõ nghệ sĩ" : row.artist; color: Theme.muted; font-size: 10px; overflow: elide; }
+                                        }
+                                    }
+                                    Rectangle { visible: (root.recent-tracks.length == 0 ? root.collections.length : root.recent-tracks.length) < root.card-limit; horizontal-stretch: 1; background: transparent; }
+                                }
+                            }
+                            HorizontalLayout { height: 45px; spacing: 10px; cross-axis-alignment: center;
+                                VerticalLayout { spacing: 3px;
+                                    Text { text: root.heading; color: Theme.text; font-size: 22px; font-weight: 700; overflow: elide; }
+                                    Text { text: root.subtitle; color: Theme.muted; font-size: 11px; overflow: elide; }
+                                }
+                                if root.view-index >= 3: Action { icon: @image-url("../../../shared/branding/icons/edit.svg"); label: "Quản lý playlist"; clicked => { root.editing-playlist = true; root.playlist-name = root.heading; root.playlist-open = true; } }
+                                Action { icon: @image-url("../../../shared/branding/icons/play.svg"); label: "Phát danh sách"; primary: true; enabled: root.tracks.length > 0; clicked => { root.play(0); } }
+                            }
+                            Rectangle { height: 29px; border-width: 0px; background: transparent;
+                                HorizontalLayout { padding-left: 10px; padding-right: 10px; spacing: 12px; cross-axis-alignment: center;
+                                    Text { text: "#"; color: Theme.muted; width: 22px; font-size: 11px; }
+                                    Text { text: "TIÊU ĐỀ"; color: Theme.muted; font-size: 10px; letter-spacing: 1px; }
+                                    Text { text: "NGUỒN"; color: Theme.muted; font-size: 10px; width: root.width < 1200px ? 0px : 76px; visible: root.width >= 1200px; }
+                                    Text { text: "THỜI GIAN"; color: Theme.muted; font-size: 9px; width: 92px; horizontal-alignment: right; }
+                                }
+                                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.line; }
+                            }
+                            Rectangle {
+                                background: transparent;
+                                if root.tracks.length > 0: ListView {
+                                    for row[i] in root.tracks: Rectangle {
+                                        height: 62px; border-radius: 5px;
+                                        background: root.selected-id == row.id ? Theme.selected : row-touch.has-hover ? Theme.surface : transparent;
+                                        row-touch := TouchArea { enabled: !root.modal-open; clicked => { root.choose(i); } double-clicked => { root.choose(i); root.play(i); } }
+                                        HorizontalLayout { padding: 7px; spacing: 10px; cross-axis-alignment: center;
+                                            Text { text: row.active ? "▶" : (i + 1); color: row.active ? Theme.mint : Theme.muted; font-size: 11px; width: 23px; horizontal-alignment: center; }
+                                            Artwork { cover: row.cover; width: 43px; height: 43px; }
+                                            VerticalLayout { spacing: 3px; alignment: center;
+                                                Text { text: row.title; color: row.active ? Theme.mint : Theme.text; font-size: 13px; font-weight: 550; overflow: elide; }
+                                                Text { text: row.artist == "" ? "Không rõ nghệ sĩ" : row.artist; color: Theme.muted; font-size: 11px; overflow: elide; }
+                                            }
+                                            if root.width >= 1200px: Text { text: row.detail; color: Theme.muted; width: 69px; font-size: 10px; }
+                                            Action { icon: row.liked ? @image-url("../../../shared/branding/icons/heart_filled.svg") : @image-url("../../../shared/branding/icons/heart.svg"); label: row.liked ? "Bỏ thích " + row.title : "Thích " + row.title; selected: row.liked; width: 32px; clicked => { root.like-track(row.id); } }
+                                            Text { text: row.duration; color: Theme.muted; width: 37px; font-size: 10px; horizontal-alignment: right; }
+                                            Action { icon: @image-url("../../../shared/branding/icons/more.svg"); label: "Tùy chọn " + row.title; width: 32px; clicked => { root.choose(i); root.selected-title = row.title; root.track-open = true; } }
+                                        }
+                                    }
+                                }
+                                if root.tracks.length == 0: VerticalLayout { alignment: center; spacing: 12px;
+                                    Image { source: @image-url("../../../shared/branding/icons/music.svg"); colorize: Theme.muted; height: 48px; width: 48px; cross-axis-self-alignment: center; }
+                                    Text { text: root.query != "" ? "Không tìm thấy bài hát" : root.filter-index == 3 ? "Lưu những bài hát bạn yêu" : "Thư viện đang chờ bạn"; color: Theme.text; font-size: 19px; font-weight: 650; horizontal-alignment: center; }
+                                    Text { text: root.query != "" ? "Thử tìm tên bài hát hoặc nghệ sĩ khác." : root.filter-index == 3 ? "Bấm trái tim bên cạnh một bài hát để lưu tại đây." : "Nhập tệp nhạc hoặc thêm link YouTube để bắt đầu."; color: Theme.muted; font-size: 11px; horizontal-alignment: center; }
+                                    if root.query == "" && root.filter-index != 3: Action { text: "Thêm nhạc"; primary: true; icon: @image-url("../../../shared/branding/icons/add.svg"); cross-axis-self-alignment: center; clicked => { root.add-open = true; } }
                                 }
                             }
                         }
-                        if root.tracks.length == 0: VerticalLayout {
-                            alignment: center; spacing: 8px;
-                            Image { source: @image-url("../../../shared/branding/logo.svg"); height: 56px; width: 56px; image-fit: contain; cross-axis-self-alignment: center; }
-                            Text { text: root.query != "" ? "Chưa tìm thấy giai điệu này" : root.view-index == 2 ? "Hàng đợi đang chờ bạn" : root.view-index == 1 ? "Mang âm nhạc đi khắp nơi" : "Thế giới âm nhạc đang chờ bạn"; color: Theme.text; font-size: 17px; font-weight: 600; horizontal-alignment: center; }
-                            Text { text: root.query != "" ? "Thử một tên bài hoặc nghệ sĩ khác nhé." : root.view-index == 2 ? "Phát một bài hát để bắt đầu hàng đợi." : root.view-index == 1 ? "Nhập tệp hoặc lưu bài hát để nghe khi không có mạng." : "Thêm tệp nhạc hoặc một link YouTube để bắt đầu."; color: Theme.muted; font-size: 12px; horizontal-alignment: center; }
-                            if root.query == "" && root.view-index != 2: Action { text: "Thêm nhạc của bạn"; icon: @image-url("../../../shared/branding/icons/add.svg"); selected: true; cross-axis-self-alignment: center; clicked => { root.add-open = true; } }
+
+                        if root.settings-open: ScrollView {
+                            VerticalLayout { spacing: 18px;
+                                Text { text: "Cài đặt"; font-size: 28px; font-weight: 700; color: Theme.text; }
+                                Text { text: "Hồ sơ cục bộ · Thư viện riêng trên thiết bị này"; font-size: 13px; color: Theme.muted; }
+                                Rectangle { background: Theme.surface; border-radius: 12px;
+                                    VerticalLayout { padding: 20px; spacing: 12px;
+                                        Text { text: "Sao lưu & chuyển máy"; font-size: 17px; font-weight: 600; color: Theme.text; }
+                                        Text { text: "Xuất và nhập tệp ZIP để chuyển thư viện. Chưa có đồng bộ cloud."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                                        HorizontalLayout { spacing: 6px;
+                                            Action { text: "Danh sách"; icon: @image-url("../../../shared/branding/icons/upload.svg"); enabled: !root.busy; clicked => { root.backup(false); } }
+                                            Action { text: "Kèm nhạc"; icon: @image-url("../../../shared/branding/icons/folder.svg"); enabled: !root.busy; clicked => { root.backup(true); } }
+                                            Action { text: "Nhập ZIP"; icon: @image-url("../../../shared/branding/icons/download.svg"); enabled: !root.busy; clicked => { root.restore(); } }
+                                        }
+                                    }
+                                }
+                                Rectangle { background: Theme.surface; border-radius: 12px;
+                                    VerticalLayout { padding: 20px; spacing: 12px;
+                                        Text { text: "Nguồn YouTube"; font-size: 17px; font-weight: 600; color: Theme.text; }
+                                        Text { text: root.tools-ready ? "Bộ hỗ trợ đã sẵn sàng. Nhạc lưu trên máy luôn nghe được offline." : "Cài bộ hỗ trợ (~24,5 MiB) khi bạn muốn thêm link YouTube."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                                        Action { text: root.tools-ready ? "Gỡ bộ hỗ trợ" : "Cài bộ hỗ trợ"; icon: @image-url("../../../shared/branding/icons/youtube.svg"); enabled: !root.busy; clicked => { root.tools(); } }
+                                    }
+                                }
+                                Text { text: "Phím tắt: Space · Ctrl+F · ←/→ tua 5s · Ctrl+←/→ chuyển bài"; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                                Text { text: "Windows chưa hỗ trợ đăng nhập Google. Đóng cửa sổ để tiếp tục nghe ở khay hệ thống."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                                Text { text: "MIKU MUSIC 0.2.1"; color: Theme.muted; font-size: 10px; }
+                                Action { text: "Thoát ứng dụng"; icon: @image-url("../../../shared/branding/icons/close.svg"); clicked => { root.quit(); } }
+                                Rectangle { background: transparent; }
+                            }
+                        }
+                        HorizontalLayout { height: 22px; spacing: 8px; cross-axis-alignment: center;
+                            Rectangle { width: 4px; height: 4px; border-radius: 2px; background: root.busy ? Theme.pink : Theme.mint; }
+                            Text { text: root.status; color: Theme.muted; font-size: 10px; overflow: elide; }
+                            if root.busy: Action { text: "Hủy"; icon: @image-url("../../../shared/branding/icons/close.svg"); height: 30px; clicked => { root.cancel-job(); } }
                         }
                     }
                 }
-                if root.settings-open: ScrollView {
-                    VerticalLayout { spacing: 18px;
-                        Text { text: "Cài đặt"; font-size: 28px; font-weight: 700; color: Theme.text; }
-                        Text { text: "Một thư viện của riêng bạn. Không cần tài khoản."; font-size: 13px; color: Theme.muted; }
-                        Rectangle { background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: #1e3757;
-                            VerticalLayout { padding: 20px; spacing: 12px;
-                                Text { text: "Sao lưu & chuyển máy"; font-size: 17px; font-weight: 600; color: Theme.text; }
-                                Text { text: "Mang danh sách và nhạc của bạn sang thiết bị khác bằng tệp ZIP."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
-                                HorizontalLayout {
-                                    Action { text: "Xuất danh sách"; icon: @image-url("../../../shared/branding/icons/upload.svg"); enabled: !root.busy; clicked => { root.backup(false); } }
-                                    Action { text: "Xuất kèm nhạc"; icon: @image-url("../../../shared/branding/icons/folder.svg"); enabled: !root.busy; clicked => { root.backup(true); } }
-                                    Action { text: "Nhập sao lưu"; icon: @image-url("../../../shared/branding/icons/download.svg"); enabled: !root.busy; clicked => { root.restore(); } }
+                if root.panel-open: Rectangle {
+                    width: root.width < 1340px ? 252px : 286px; background: Theme.background; border-radius: 10px;
+                    VerticalLayout { padding: 18px; spacing: 17px;
+                        HorizontalLayout { height: 35px; cross-axis-alignment: center;
+                            Text { text: root.queue-tab ? "Hàng đợi" : "Đang phát"; color: Theme.text; font-size: 15px; font-weight: 650; }
+                            Action { icon: @image-url("../../../shared/branding/icons/close.svg"); label: "Đóng bảng đang phát"; width: 32px; clicked => { root.panel-open = false; } }
+                        }
+                        HorizontalLayout { height: 32px; spacing: 5px;
+                            Action { text: "Đang phát"; has-icon: false; height: 31px; selected: !root.queue-tab; clicked => { root.queue-tab = false; } }
+                            Action { text: "Hàng đợi"; has-icon: false; height: 31px; selected: root.queue-tab; clicked => { root.queue-tab = true; } }
+                        }
+                        if !root.queue-tab: VerticalLayout { spacing: 15px;
+                            Artwork { cover: root.now-cover; height: root.width < 1340px ? 216px : 250px; }
+                            HorizontalLayout { spacing: 7px; cross-axis-alignment: center;
+                                VerticalLayout { spacing: 5px;
+                                    Text { text: root.now-title; color: Theme.text; font-size: 21px; font-weight: 700; wrap: word-wrap; }
+                                    Text { text: root.now-artist; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                                }
+                                Action { icon: root.now-liked ? @image-url("../../../shared/branding/icons/heart_filled.svg") : @image-url("../../../shared/branding/icons/heart.svg"); selected: root.now-liked; label: root.now-liked ? "Bỏ thích bài đang phát" : "Thích bài đang phát"; enabled: root.now-id != ""; clicked => { root.like-track(root.now-id); } }
+                            }
+                            Rectangle { background: Theme.surface; border-radius: 8px;
+                                VerticalLayout { padding: 16px; spacing: 10px;
+                                    Text { text: "Thư viện của riêng bạn"; color: Theme.text; font-size: 13px; font-weight: 650; }
+                                    Text { text: "Nhạc và playlist lưu cục bộ. Thêm bài hát yêu thích để mang theo những giai điệu của bạn."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                                }
+                            }
+                            Rectangle { background: Theme.surface; border-radius: 8px;
+                                VerticalLayout { padding: 16px; spacing: 8px;
+                                    Text { text: "Lời bài hát"; color: Theme.text; font-size: 13px; font-weight: 650; }
+                                    Text { text: "Chưa có lời bài hát cho bài này."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                                }
+                            }
+                            Rectangle { background: transparent; }
+                        }
+                        if root.queue-tab: Rectangle { background: transparent;
+                            if root.queue-tracks.length == 0: Text { text: "Hàng đợi trống.\nPhát một bài trong thư viện để bắt đầu."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                            if root.queue-tracks.length > 0: ListView {
+                                for row[i] in root.queue-tracks: Rectangle {
+                                    height: 64px; border-radius: 6px; background: queue-touch.has-hover ? Theme.raised : transparent;
+                                    queue-touch := TouchArea { enabled: !root.modal-open; mouse-cursor: pointer; clicked => { root.play-queue(i); } }
+                                    HorizontalLayout { padding: 6px; spacing: 9px; cross-axis-alignment: center;
+                                        Artwork { cover: row.cover; width: 42px; height: 42px; }
+                                        VerticalLayout { spacing: 3px; alignment: center;
+                                            Text { text: row.title; color: row.active ? Theme.mint : Theme.text; font-size: 12px; font-weight: 550; overflow: elide; }
+                                            Text { text: row.artist == "" ? "Không rõ nghệ sĩ" : row.artist; color: Theme.muted; font-size: 10px; overflow: elide; }
+                                        }
+                                        Text { text: row.duration; color: Theme.muted; font-size: 9px; }
+                                    }
                                 }
                             }
                         }
-                        Rectangle { background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: #1e3757;
-                            VerticalLayout { padding: 20px; spacing: 12px;
-                                Text { text: "Kết nối YouTube"; font-size: 17px; font-weight: 600; color: Theme.text; }
-                                Text { text: root.tools-ready ? "Bộ hỗ trợ đã sẵn sàng. Nhạc lưu trên máy luôn nghe được offline." : "Cài bộ hỗ trợ (~24,5 MiB) khi bạn muốn thêm link YouTube."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
-                                Action { text: root.tools-ready ? "Gỡ bộ hỗ trợ" : "Cài bộ hỗ trợ"; icon: @image-url("../../../shared/branding/icons/youtube.svg"); enabled: !root.busy; clicked => { root.tools(); } }
-                            }
-                        }
-                        Text { text: "MIKU MUSIC 0.2.0 / DÀNH CHO NHỮNG GIAI ĐIỆU BẠN YÊU"; color: Theme.mint; font-size: 10px; }
-                        Text { text: "Phím tắt: Space (phát/tạm dừng) · Ctrl+F (tìm) · ←/→ (tua 5s) · Ctrl+←/→ (chuyển bài)."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
-                        Text { text: "Đóng cửa sổ để tiếp tục nghe ở khay hệ thống."; color: Theme.muted; font-size: 12px; }
-                        Action { text: "Thoát ứng dụng"; icon: @image-url("../../../shared/branding/icons/close.svg"); clicked => { root.quit(); } }
-                        Rectangle { height: 16px; background: transparent; }
                     }
-                }
-                HorizontalLayout { height: root.busy ? 36px : 22px; spacing: 10px; cross-axis-alignment: center;
-                    Rectangle { width: 5px; height: 5px; border-radius: 3px; background: root.busy ? Theme.pink : Theme.mint; }
-                    Text { text: root.status; color: Theme.muted; font-size: 11px; overflow: elide; vertical-alignment: center; }
-                    if root.busy: Action { text: "Hủy"; icon: @image-url("../../../shared/branding/icons/close.svg"); height: 32px; clicked => { root.cancel-job(); } }
                 }
             }
         }
         Rectangle {
-            height: 110px; background: #0a1729;
-            Rectangle { height: 1px; background: Theme.line; width: parent.width; }
-            VerticalLayout { padding-left: 22px; padding-right: 22px; padding-top: 10px; padding-bottom: 10px; spacing: 3px;
-                HorizontalLayout { height: 52px; spacing: 12px; cross-axis-alignment: center;
-                    Rectangle { width: 46px; height: 46px; background: #132a47; border-radius: 12px; border-width: 1px; border-color: #24446b; clip: true;
-                        Image { source: @image-url("../../../shared/branding/logo.svg"); x: 9px; y: 9px; width: 28px; height: 28px; image-fit: contain; }
+            height: 106px; background: Theme.shell;
+            HorizontalLayout { padding-left: 18px; padding-right: 18px; padding-top: 10px; padding-bottom: 13px; spacing: 22px; cross-axis-alignment: center;
+                HorizontalLayout { width: root.width < 1150px ? 230px : 310px; spacing: 12px; cross-axis-alignment: center;
+                    Artwork { cover: root.now-cover; width: 57px; height: 57px; }
+                    VerticalLayout { spacing: 4px; alignment: center;
+                        Text { text: root.now-title; color: Theme.text; font-weight: 600; font-size: 12px; overflow: elide; }
+                        Text { text: root.loading ? "Đang lấy nguồn…" : root.now-artist; color: Theme.muted; font-size: 10px; overflow: elide; }
                     }
-                    VerticalLayout { min-width: 160px; max-width: root.collapsed ? 210px : 290px; spacing: 3px; alignment: center;
-                        Text { text: root.now-title; color: Theme.text; font-weight: 600; font-size: 13px; overflow: elide; }
-                        Text { text: root.loading ? "Đang lấy nguồn…" : root.now-artist; color: Theme.muted; font-size: 11px; overflow: elide; }
-                    }
-                    Rectangle { horizontal-stretch: 1; background: transparent; }
-                    Action { icon: @image-url("../../../shared/branding/icons/shuffle.svg"); label: root.shuffled ? "Tắt trộn bài" : "Trộn bài"; selected: root.shuffled; clicked => { root.shuffle(); } }
-                    Action { icon: @image-url("../../../shared/branding/icons/previous.svg"); label: "Bài trước"; clicked => { root.previous(); } }
-                    Action { icon: root.playing ? @image-url("../../../shared/branding/icons/pause.svg") : @image-url("../../../shared/branding/icons/play.svg"); label: root.playing ? "Tạm dừng" : "Phát nhạc"; primary: true; width: 48px; height: 48px; border-radius: 24px; clicked => { root.toggle(); } }
-                    Action { icon: @image-url("../../../shared/branding/icons/next.svg"); label: "Bài tiếp theo"; clicked => { root.next(); } }
-                    Action { icon: root.repeat-mode == 2 ? @image-url("../../../shared/branding/icons/repeat_one.svg") : @image-url("../../../shared/branding/icons/repeat.svg"); label: root.repeat-mode == 2 ? "Lặp một bài" : root.repeat-mode == 1 ? "Lặp tất cả" : "Bật lặp"; selected: root.repeat-mode != 0; clicked => { root.repeat(); } }
-                    Rectangle { horizontal-stretch: 1; background: transparent; }
-                    Action { icon: @image-url("../../../shared/branding/icons/queue.svg"); label: "Mở hàng đợi"; selected: !root.settings-open && root.view-index == 2; clicked => { root.settings-open = false; root.show-queue(); } }
-                    Image { source: @image-url("../../../shared/branding/icons/volume.svg"); colorize: Theme.muted; width: 18px; height: 18px; }
-                    SeekBar { enabled: !root.modal-open; width: 72px; horizontal-stretch: 0; label: "Âm lượng"; live-change: true; maximum: 100; value: 80; changed(v) => { root.volume(v / 100); } }
+                    Action { icon: root.now-liked ? @image-url("../../../shared/branding/icons/heart_filled.svg") : @image-url("../../../shared/branding/icons/heart.svg"); label: root.now-liked ? "Bỏ thích bài đang phát" : "Thích bài đang phát"; selected: root.now-liked; enabled: root.now-id != ""; width: 34px; clicked => { root.like-track(root.now-id); } }
                 }
-                HorizontalLayout { spacing: 14px; cross-axis-alignment: center;
-                    SeekBar { enabled: !root.modal-open; maximum: max(1, root.duration); value <=> root.position; dragging <=> root.seeking; committed(v) => { root.seek(v); } }
-                    Text { text: root.time-label; color: Theme.muted; font-size: 10px; vertical-alignment: center; }
+                VerticalLayout { max-width: 700px; spacing: 1px;
+                    HorizontalLayout { height: 44px; spacing: 13px; alignment: center; cross-axis-alignment: center;
+                        Action { icon: @image-url("../../../shared/branding/icons/shuffle.svg"); label: "Trộn bài"; selected: root.shuffled; width: 32px; clicked => { root.shuffle(); } }
+                        Action { icon: @image-url("../../../shared/branding/icons/previous.svg"); label: "Bài trước"; width: 32px; clicked => { root.previous(); } }
+                        Action { icon: root.playing ? @image-url("../../../shared/branding/icons/pause.svg") : @image-url("../../../shared/branding/icons/play.svg"); label: root.playing ? "Tạm dừng" : "Phát nhạc"; primary: true; width: 38px; height: 38px; clicked => { root.toggle(); } }
+                        Action { icon: @image-url("../../../shared/branding/icons/next.svg"); label: "Bài tiếp"; width: 32px; clicked => { root.next(); } }
+                        Action { icon: root.repeat-mode == 2 ? @image-url("../../../shared/branding/icons/repeat_one.svg") : @image-url("../../../shared/branding/icons/repeat.svg"); label: "Chế độ lặp"; selected: root.repeat-mode != 0; width: 32px; clicked => { root.repeat(); } }
+                    }
+                    HorizontalLayout { spacing: 8px; cross-axis-alignment: center;
+                        Text { text: floor(root.position / 60) + ":" + (mod(floor(root.position), 60) < 10 ? "0" : "") + mod(floor(root.position), 60); color: Theme.muted; font-size: 9px; width: 32px; horizontal-alignment: right; }
+                        SeekBar { enabled: !root.modal-open && root.now-id != ""; maximum: max(1, root.duration); value <=> root.position; dragging <=> root.seeking; committed(v) => { root.seek(v); } }
+                        Text { text: floor(root.duration / 60) + ":" + (mod(floor(root.duration), 60) < 10 ? "0" : "") + mod(floor(root.duration), 60); color: Theme.muted; font-size: 9px; width: 32px; }
+                    }
+                }
+                HorizontalLayout { width: root.width < 1150px ? 180px : 226px; spacing: 6px; alignment: end; cross-axis-alignment: center;
+                    Action { icon: @image-url("../../../shared/branding/icons/queue.svg"); label: "Bật tắt hàng đợi"; width: 34px; selected: root.panel-open && root.queue-tab; clicked => { if root.panel-open && root.queue-tab { root.panel-open = false; } else { root.panel-open = true; root.queue-tab = true; } } }
+                    if root.width >= 1150px: Action { icon: @image-url("../../../shared/branding/icons/device.svg"); label: "Phát trên máy tính này"; width: 34px; clicked => { root.status = "Đang phát trên máy tính này · Chưa hỗ trợ chuyển thiết bị"; } }
+                    Image { source: @image-url("../../../shared/branding/icons/volume.svg"); colorize: Theme.muted; width: 17px; height: 17px; }
+                    SeekBar { enabled: !root.modal-open; width: 69px; horizontal-stretch: 0; label: "Âm lượng"; live-change: true; maximum: 100; value: 80; changed(v) => { root.volume(v / 100); } }
+                    Action { icon: @image-url("../../../shared/branding/icons/expand.svg"); label: "Bật tắt bảng đang phát"; width: 30px; selected: root.panel-open; clicked => { root.panel-open = !root.panel-open; root.queue-tab = false; } }
                 }
             }
         }
     }
     }
+
     modal-focus := FocusScope {
         enabled: root.modal-open; visible: root.modal-open;
         key-pressed(event) => {
@@ -286,7 +398,7 @@ export component AppWindow inherits Window {
             return reject;
         }
       Rectangle {
-        background: #020810b8;
+        background: #0B1220CC;
         TouchArea { clicked => { root.add-open = false; root.playlist-open = false; root.track-open = false; } }
         Rectangle {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;

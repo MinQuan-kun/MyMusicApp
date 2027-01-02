@@ -8,6 +8,13 @@
 - Tạo playlist, thêm bài qua menu bài hát trên Android hoặc chọn bài rồi **Vào playlist** trên Windows. Có thể đổi tên, xóa và thay đổi thứ tự bài trong playlist.
 - Chạm **Phát** để phát danh sách đang xem. Các nút tua, trộn, lặp và hàng đợi điều khiển cùng một trình phát.
 
+## Giao diện nghe nhạc
+
+- Windows: dùng thanh bên để mở thư viện, tìm kiếm hoặc playlist. Có thể thu gọn thư viện và bật/tắt panel đang phát/hàng đợi để dành thêm chỗ cho danh sách bài hát.
+- Android: chuyển giữa Trang chủ, Tìm kiếm và Thư viện bằng thanh điều hướng dưới. Chạm mini-player để mở trình phát đầy đủ; mở hàng đợi để chọn bài đang chờ.
+- Nút trái tim lưu hoặc bỏ bài yêu thích trên thiết bị. Thẻ nghe gần đây lấy từ những bài đã phát; ứng dụng không kèm bài nhạc mẫu.
+- Ảnh phong cảnh/anime là ảnh bìa mặc định của dự án, không phải ảnh album lấy từ nguồn trực tuyến. Thao tác phát, tua và chuyển bài luôn điều khiển trình phát thật.
+
 ## YouTube và offline
 
 Dán link một video YouTube, hoặc dùng menu Chia sẻ của YouTube trên Android. Bản này chưa tìm kiếm hay nhập cả playlist YouTube và chưa hỗ trợ livestream, đăng nhập hoặc video bị hạn chế truy cập.

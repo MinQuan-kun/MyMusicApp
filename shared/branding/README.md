@@ -1,5 +1,15 @@
 # Miku Music — bộ nhận diện Midnight Sky Blue
 
+## Giao diện native 0.2.1
+
+Windows và Android dùng bảng màu riêng gồm xanh ngọc, hồng nhẹ, xanh lam, trắng và xám. Nền xanh đêm `#0B1220`, bề mặt `#111C2C` / `#172539`, viền `#26384C`; xanh ngọc `#5EE1D0` dành cho nút chính và trạng thái hoạt động. Chuyển sắc xanh lam tạo chiều sâu, hồng `#EBA6C2` nhấn nhẹ ở nhận diện và mục yêu thích; chữ `#F3F7FC` / `#9EACC0` dễ đọc trên nền tối. Logo vinyl hiện tại được giữ làm nhận diện; artwork anime/phong cảnh là ảnh bìa minh họa cục bộ. Palette Midnight Sky Blue bên dưới mô tả logo và bản web preview trước đó.
+
+- `covers/*.png`: bảy ảnh vuông 320 px cho card và trình phát Windows.
+- Android `drawable-nodpi/cover_*.webp`: cùng bộ ảnh vuông, nén WebP.
+- Các icon `home`, `heart`, `heart_filled`, `collapse`, `expand`, `lyrics`, `device`, `pin`, `forward` được bổ sung cho giao diện mới; chúng được tái tạo bằng script branding chung.
+
+## Tài nguyên nhận diện
+
 Biểu tượng **đĩa vinyl + nốt nhạc + ngôi sao 4 cánh**, bộ 32 icon vector sắc nét và hình minh họa anime flat-cel pastel nguyên bản hòa nền **Midnight Sky Blue (`#07111F`)** dùng đồng bộ cho **Windows**, **Android** và **Web preview**. Mọi tài nguyên được đóng gói cục bộ để hiển thị offline.
 
 ## Màu và cách sử dụng

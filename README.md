@@ -2,7 +2,7 @@
 
 Ứng dụng nghe nhạc cá nhân cho **Windows PC** và **điện thoại Android**, ưu tiên thư viện trên thiết bị, phát nền và nghe offline. Hai bản native hoạt động độc lập, không cần Node.js/MongoDB. Release dành cho người dùng gồm APK Android và ZIP Windows portable. Xem [tạo release](docs/RELEASE.md).
 
-**Phiên bản 0.2.0:** đồng bộ nhận diện **Midnight Sky Blue** (`#07111F`), điểm nhấn **Sky Blue `#56CCF2` & Ice Cyan `#7CE8E0`**, nhân vật anime flat-cel pastel nguyên bản, biểu tượng **đĩa vinyl + nốt nhạc + ngôi sao** và bộ 32 icon vector mới cho cả Windows, Android và Web preview.
+**Giao diện native 0.2.1:** nền xanh đêm nhiều lớp, nút phát xanh ngọc, chuyển sắc xanh lam và điểm hồng nhẹ; chữ trắng/xám giữ độ tương phản. Windows có thư viện thu gọn, bố cục ba cột và hàng đợi riêng; Android có Home/Search/Library, mini-player và trình phát đầy đủ. Ảnh bìa được đóng gói cục bộ; mục yêu thích và nghe gần đây dùng thư viện thật của bạn.
 
 **Android 0.2:** có màn hình tài khoản Google tùy chọn. Đã đặt Client ID công khai của dự án; chủ ứng dụng cần kiểm tra package/chữ ký và tài khoản thử nghiệm theo [cấu hình Android](docs/ANDROID_GOOGLE.md). Đăng nhập thật cần kiểm chứng trên thiết bị của bạn. File nhạc vẫn lưu cục bộ, chưa có đồng bộ cloud.
 

@@ -33,6 +33,9 @@ fn row_eq(a: &TrackRow, b: &TrackRow) -> bool {
         && a.detail == b.detail
         && a.offline == b.offline
         && a.active == b.active
+        && a.liked == b.liked
+        && a.cover == b.cover
+        && a.duration == b.duration
 }
 
 fn sync_string_model(model: &Rc<VecModel<SharedString>>, next: &[SharedString]) {
@@ -85,6 +88,10 @@ struct State {
     playlists: Vec<Playlist>,
     visible: Vec<Track>,
     tracks_model: Rc<VecModel<TrackRow>>,
+    queue_model: Rc<VecModel<TrackRow>>,
+    liked: Vec<String>,
+    recent: Vec<String>,
+    filter: usize,
     view_names_model: Rc<VecModel<SharedString>>,
     playlist_names_model: Rc<VecModel<SharedString>>,
     view: usize,
@@ -101,7 +108,11 @@ impl State {
         let db = Store::open(&paths)?;
         let playback = db.playback();
         let last_saved_pos_ms = playback.position_ms;
+        let liked = db.track_ids_setting("liked_track_ids");
+        let recent = db.track_ids_setting("recent_track_ids");
         let tracks_model = Rc::new(VecModel::<TrackRow>::default());
+        let queue_model = Rc::new(VecModel::<TrackRow>::default());
+        ui.set_queue_tracks(ModelRc::from(queue_model.clone()));
         let view_names_model = Rc::new(VecModel::<SharedString>::default());
         let playlist_names_model = Rc::new(VecModel::<SharedString>::default());
         ui.set_tracks(ModelRc::from(tracks_model.clone()));
@@ -116,6 +127,10 @@ impl State {
             playlists: vec![],
             visible: vec![],
             tracks_model,
+            queue_model,
+            liked,
+            recent,
+            filter: 0,
             view_names_model,
             playlist_names_model,
             view: 0,
@@ -140,6 +155,24 @@ impl State {
             .map(|(i, t)| (t.id.clone(), i))
             .collect();
         self.playlists = self.db.playlists()?;
+        let old_liked = self.liked.clone();
+        self.liked.retain(|id| self.track_index.contains_key(id));
+        self.liked.sort();
+        self.liked.dedup();
+        if self.liked != old_liked {
+            self.db
+                .save_track_ids_setting("liked_track_ids", &self.liked)?;
+        }
+        let old_recent = self.recent.clone();
+        let mut seen = std::collections::HashSet::new();
+        self.recent
+            .retain(|id| self.track_index.contains_key(id) && seen.insert(id.clone()));
+        self.recent.truncate(8);
+        if self.recent != old_recent {
+            self.db
+                .save_track_ids_setting("recent_track_ids", &self.recent)?;
+        }
+
         if let Some(id) = old_playlist {
             self.view = self
                 .playlists
@@ -174,19 +207,27 @@ impl State {
         if self.active_track_id == new_active_id {
             return;
         }
-        let old_id = std::mem::replace(&mut self.active_track_id, new_active_id.to_string());
-        for i in 0..self.tracks_model.row_count() {
-            if let Some(mut row) = self.tracks_model.row_data(i) {
-                let row_id = row.id.as_str();
-                if row_id == old_id.as_str() && row.active {
-                    row.active = false;
-                    self.tracks_model.set_row_data(i, row);
-                } else if row_id == new_active_id && !row.active {
-                    row.active = true;
-                    self.tracks_model.set_row_data(i, row);
+        self.active_track_id = new_active_id.to_string();
+        for model in [&self.tracks_model, &self.queue_model] {
+            for i in 0..model.row_count() {
+                if let Some(mut row) = model.row_data(i) {
+                    let active = row.id.as_str() == new_active_id;
+                    if row.active != active {
+                        row.active = active;
+                        model.set_row_data(i, row);
+                    }
                 }
             }
         }
+        self.paint_now(ui);
+        let current = self.playback.queue.get(self.playback.index);
+        let recent_rows = self
+            .recent
+            .iter()
+            .filter_map(|id| self.track_by_id(id))
+            .map(|track| self.row(track, current))
+            .collect::<Vec<_>>();
+        ui.set_recent_tracks(ModelRc::from(Rc::new(VecModel::from(recent_rows))));
         ui.set_tools_ready(youtube::tools_ready(&self.paths));
     }
     fn paint(&mut self, ui: &AppWindow) {
@@ -207,6 +248,8 @@ impl State {
             ui.set_target_playlist(0);
         }
         ui.set_view_index(self.view as i32);
+        ui.set_filter_index(self.filter as i32);
+        ui.set_liked_count(self.liked.len() as i32);
         let all: Vec<Track> = match self.view {
             0 => self.tracks.clone(),
             1 => self
@@ -235,9 +278,11 @@ impl State {
         self.visible = all
             .into_iter()
             .filter(|t| {
-                query.is_empty()
-                    || t.title.to_lowercase().contains(&query)
-                    || t.artist.to_lowercase().contains(&query)
+                (self.filter != 2 || t.available_offline())
+                    && (self.filter != 3 || self.liked.contains(&t.id))
+                    && (query.is_empty()
+                        || t.title.to_lowercase().contains(&query)
+                        || t.artist.to_lowercase().contains(&query))
             })
             .collect();
         let current = self.playback.queue.get(self.playback.index);
@@ -245,32 +290,60 @@ impl State {
         let rows = self
             .visible
             .iter()
-            .map(|t| {
-                let offline = t.available_offline();
-                TrackRow {
-                    id: t.id.clone().into(),
-                    title: t.title.clone().into(),
-                    artist: t.artist.clone().into(),
-                    offline,
-                    active: current == Some(&t.id),
-                    detail: format!(
-                        "{} · {}",
-                        format_time(t.duration_ms),
-                        if offline {
-                            "Offline"
-                        } else if t.source_type == "youtube" {
-                            "YouTube"
-                        } else {
-                            "Thiếu tệp"
-                        }
-                    )
-                    .into(),
-                }
-            })
+            .map(|track| self.row(track, current))
             .collect::<Vec<_>>();
         sync_track_model(&self.tracks_model, &rows);
+        let queue_rows = self
+            .playback
+            .queue
+            .iter()
+            .filter_map(|id| self.track_by_id(id))
+            .map(|track| self.row(track, current))
+            .collect::<Vec<_>>();
+        sync_track_model(&self.queue_model, &queue_rows);
+        let mut cards = vec![
+            CollectionCard {
+                title: "Bài hát đã thích".into(),
+                subtitle: format!("{} bài hát đã lưu", self.liked.len()).into(),
+                cover: 4,
+                target: -1,
+            },
+            CollectionCard {
+                title: "Sẵn sàng offline".into(),
+                subtitle: format!(
+                    "{} bài trên thiết bị",
+                    self.tracks.iter().filter(|t| t.available_offline()).count()
+                )
+                .into(),
+                cover: 1,
+                target: 1,
+            },
+        ];
+        for (index, playlist) in self.playlists.iter().take(2).enumerate() {
+            cards.push(CollectionCard {
+                title: playlist.name.clone().into(),
+                subtitle: format!("Playlist · {} bài", playlist.track_ids.len()).into(),
+                cover: cover_index(&playlist.id),
+                target: index as i32 + 3,
+            });
+        }
+        ui.set_collections(ModelRc::from(Rc::new(VecModel::from(cards))));
+        let recent_rows = self
+            .recent
+            .iter()
+            .filter_map(|id| self.track_by_id(id))
+            .map(|track| self.row(track, current))
+            .collect::<Vec<_>>();
+        ui.set_recent_tracks(ModelRc::from(Rc::new(VecModel::from(recent_rows))));
+        self.paint_now(ui);
         ui.set_heading(match self.view {
-            0 => "Nhạc của bạn".into(),
+            0 => {
+                if self.filter == 3 {
+                    "Bài hát đã thích".into()
+                } else {
+                    "Nhạc của bạn".into()
+                }
+            }
             1 => "Sẵn sàng offline".into(),
             2 => "Hàng đợi".into(),
             _ => self
@@ -299,6 +372,61 @@ impl State {
         ui.set_shuffled(self.playback.shuffle);
         ui.set_repeat_mode(self.playback.repeat as i32);
     }
+    fn row(&self, track: &Track, current: Option<&String>) -> TrackRow {
+        TrackRow {
+            id: track.id.clone().into(),
+            title: track.title.clone().into(),
+            artist: track.artist.clone().into(),
+            detail: if track.available_offline() {
+                "Offline"
+            } else if track.source_type == "youtube" {
+                "YouTube"
+            } else {
+                "Thiếu tệp"
+            }
+            .into(),
+            duration: format_time(track.duration_ms).into(),
+            offline: track.available_offline(),
+            active: current == Some(&track.id),
+            liked: self.liked.contains(&track.id),
+            cover: cover_index(&track.id),
+        }
+    }
+    fn paint_now(&self, ui: &AppWindow) {
+        let id = self
+            .playback
+            .queue
+            .get(self.playback.index)
+            .cloned()
+            .unwrap_or_default();
+        ui.set_now_id(id.clone().into());
+        ui.set_now_liked(self.liked.contains(&id));
+        ui.set_now_cover(cover_index(&id));
+        if let Some(track) = self.track_by_id(&id) {
+            ui.set_now_title(track.title.clone().into());
+            ui.set_now_artist(track.artist.clone().into());
+        } else {
+            ui.set_now_title("Chưa chọn bài hát".into());
+            ui.set_now_artist("Nhập nhạc để bắt đầu".into());
+            ui.set_duration(1.0);
+            ui.set_position(0.0);
+        }
+    }
+    fn toggle_like(&mut self, id: &str, ui: &AppWindow) -> Result<()> {
+        if !self.track_index.contains_key(id) {
+            return Ok(());
+        }
+        let mut next = self.liked.clone();
+        if next.iter().any(|value| value == id) {
+            next.retain(|value| value != id);
+        } else {
+            next.push(id.to_string());
+        }
+        self.db.save_track_ids_setting("liked_track_ids", &next)?;
+        self.liked = next;
+        self.paint(ui);
+        Ok(())
+    }
     fn paint_selection(&self, ui: &AppWindow) {
         let track = self.selected_track();
         ui.set_selected_id(self.selected.clone().into());
@@ -324,6 +452,10 @@ impl State {
             .cloned()
         {
             self.dirty_playback = true;
+            model::remember_recent(&mut self.recent, &track.id);
+            let _ = self
+                .db
+                .save_track_ids_setting("recent_track_ids", &self.recent);
             engine.play(track, self.playback.position_ms);
             self.prefetch_next(engine);
         }
@@ -409,6 +541,12 @@ impl Jobs {
     fn cancel(&self) {
         self.cancel.lock().unwrap().store(true, Ordering::Relaxed);
     }
+}
+
+fn cover_index(id: &str) -> i32 {
+    (id.bytes().fold(0u32, |value, byte| {
+        value.wrapping_mul(31).wrapping_add(byte as u32)
+    }) % 6) as i32
 }
 
 fn format_time(ms: u64) -> String {
@@ -520,7 +658,13 @@ fn run() -> Result<()> {
         }};
     }
     bind!(on_search,|win,s,_j,_a;text| {let mut s=s.borrow_mut();s.query=text.to_string();s.paint(&win);});
-    bind!(on_select_view,|win,s,_j,_a;index| {let mut s=s.borrow_mut();s.view=index.max(0) as usize;s.paint(&win);});
+    bind!(on_select_view,|win,s,_j,_a;index| {let mut s=s.borrow_mut();s.view=index.max(0) as usize;s.filter=0;s.paint(&win);});
+    bind!(on_filter,|win,s,_j,_a;index| {let mut s=s.borrow_mut();s.filter=index.clamp(0,3) as usize;s.paint(&win);});
+    bind!(on_like_track,|win,s,_j,_a;id| {report(&win,s.borrow_mut().toggle_like(id.as_str(),&win));});
+    bind!(on_open_collection,|win,s,_j,_a;target| {let mut s=s.borrow_mut();s.view=target.max(0) as usize;s.filter=if target<0 {3}else{0};s.paint(&win);});
+    bind!(on_play_recent,|win,s,_j,a;id| {let mut s=s.borrow_mut();if s.track_by_id(id.as_str()).is_none(){return;}s.playback.queue=s.recent.clone();if let Some(index)=s.playback.queue.iter().position(|value|value==id.as_str()){s.playback.index=index;s.playback.position_ms=0;s.play_current(a);s.paint(&win);report(&win,s.persist(a,true));}});
+    bind!(on_play_collection,|win,s,_j,a;target| {let mut s=s.borrow_mut();s.view=target.max(0) as usize;s.filter=if target<0 {3}else{0};s.query.clear();win.set_query("".into());s.paint(&win);if !s.visible.is_empty(){s.playback.queue=s.visible.iter().map(|track|track.id.clone()).collect();s.playback.index=0;s.playback.position_ms=0;s.play_current(a);s.paint(&win);report(&win,s.persist(a,true));}});
+    bind!(on_play_queue,|win,s,_j,a;index| {let mut s=s.borrow_mut();if index>=0 && s.playback.select_queue_index(index as usize){s.play_current(a);s.paint(&win);report(&win,s.persist(a,true));}});
     bind!(on_show_queue,|win,s,_j,_a;| {let mut s=s.borrow_mut();s.view=2;s.paint(&win);});
     bind!(on_choose,|win,s,_j,_a;index| {
         let mut s=s.borrow_mut();if let Some(t)=s.visible.get(index as usize) {s.selected=t.id.clone();}s.paint_selection(&win);

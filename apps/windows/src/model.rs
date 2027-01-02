@@ -53,7 +53,23 @@ pub struct PlaybackState {
     pub repeat: u8,
 }
 
+/// Keep recent history unique, most-recent first, and bounded independently of queue order.
+pub fn remember_recent(recent: &mut Vec<String>, id: &str) {
+    recent.retain(|value| value != id);
+    recent.insert(0, id.to_string());
+    recent.truncate(8);
+}
+
 impl PlaybackState {
+    /// Select an item from the existing queue without rebuilding it from a filtered view.
+    pub fn select_queue_index(&mut self, index: usize) -> bool {
+        if index >= self.queue.len() {
+            return false;
+        }
+        self.index = index;
+        self.position_ms = 0;
+        true
+    }
     pub fn advance(&mut self, backwards: bool, ended: bool) -> Option<&str> {
         let len = self.queue.len();
         if len == 0 {
@@ -91,6 +107,34 @@ pub struct Manifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recent_history_is_unique_bounded_and_moves_replayed_items_to_front() {
+        let mut recent = vec![];
+        for index in 0..12 {
+            remember_recent(&mut recent, &format!("track-{index}"));
+        }
+        assert_eq!(recent.len(), 8);
+        assert_eq!(recent[0], "track-11");
+        remember_recent(&mut recent, "track-8");
+        assert_eq!(recent[0], "track-8");
+        assert_eq!(recent.len(), 8);
+        assert_eq!(recent.iter().filter(|id| *id == "track-8").count(), 1);
+    }
+    #[test]
+    fn selecting_queue_item_preserves_original_order_and_rejects_invalid_indices() {
+        let mut state = PlaybackState {
+            queue: vec!["library-a".into(), "library-b".into(), "library-c".into()],
+            index: 0,
+            position_ms: 8_000,
+            ..Default::default()
+        };
+        assert!(state.select_queue_index(2));
+        assert_eq!(state.queue, vec!["library-a", "library-b", "library-c"]);
+        assert_eq!(state.index, 2);
+        assert_eq!(state.position_ms, 0);
+        assert!(!state.select_queue_index(9));
+        assert_eq!(state.index, 2);
+    }
     #[test]
     fn queue_stops_and_repeat_modes_work() {
         let mut s = PlaybackState {
